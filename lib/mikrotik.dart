@@ -45,13 +45,10 @@ class MtApi {
   final List<int> _buffer = [];
   bool connected = false;
 
-  int _nextTag = 1;
-  final Map<int, Completer<List<Map<String, String>>>> _completersByTag = {};
-  final Map<int, List<Map<String, String>>> _rowsByTag = {};
-
-  bool _inLogin = false;
-  Completer<List<String>>? _loginCompleter;
-  final List<String> _loginReply = [];
+  // Single-completer approach (proven working)
+  Completer<List<Map<String, String>>>? _completer;
+  final List<Map<String, String>> _rows = [];
+  Future<void> _queue = Future<void>.value();
 
   final Set<String> _knownCodes = {};
 
@@ -128,164 +125,116 @@ class MtApi {
     if (words.isEmpty) return;
     final type = words.first;
 
-    if (_inLogin) {
-      if (type == '!done') {
-        final completer = _loginCompleter;
-        if (completer != null && !completer.isCompleted) {
-          completer.complete(List<String>.from(_loginReply));
-        }
-      } else if (type == '!trap' || type == '!fatal') {
-        String msg = 'Login failed';
-        for (final w in words) {
-          if (w.startsWith('=message=')) msg = w.substring(9);
-        }
-        final completer = _loginCompleter;
-        if (completer != null && !completer.isCompleted) {
-          completer.completeError(MtException(msg));
-        }
-      } else {
-        _loginReply.addAll(words);
-      }
-      return;
-    }
-
-    int? tag;
-    final row = <String, String>{};
-    for (var i = 1; i < words.length; i++) {
-      final w = words[i];
-      if (!w.startsWith('=')) continue;
-      final eq = w.indexOf('=', 1);
-      if (eq < 0) continue;
-      final key = w.substring(1, eq);
-      final value = w.substring(eq + 1);
-      if (key == '.tag' || key == 'tag') {
-        tag = int.tryParse(value);
-      } else {
-        row[key] = value;
-      }
-    }
-    if (tag == null) return;
-
     if (type == '!re') {
-      _rowsByTag.putIfAbsent(tag, () => []).add(row);
+      final row = <String, String>{};
+      for (var i = 1; i < words.length; i++) {
+        final w = words[i];
+        if (!w.startsWith('=')) continue;
+        final eq = w.indexOf('=', 1);
+        if (eq < 0) continue;
+        row[w.substring(1, eq)] = w.substring(eq + 1);
+      }
+      _rows.add(row);
     } else if (type == '!done') {
-      final completer = _completersByTag.remove(tag);
-      final rows = _rowsByTag.remove(tag) ?? [];
-      if (completer != null && !completer.isCompleted) completer.complete(rows);
+      final c = _completer;
+      _completer = null;
+      if (c != null && !c.isCompleted) {
+        c.complete(List<Map<String, String>>.from(_rows));
+      }
     } else if (type == '!trap') {
-      final completer = _completersByTag.remove(tag);
-      _rowsByTag.remove(tag);
-      if (completer != null && !completer.isCompleted) {
-        completer.completeError(MtException(row['message'] ?? 'Router trap'));
+      String msg = 'Router trap';
+      for (var i = 1; i < words.length; i++) {
+        final w = words[i];
+        if (w.startsWith('=message=')) msg = w.substring(9);
+      }
+      final c = _completer;
+      _completer = null;
+      if (c != null && !c.isCompleted) {
+        c.completeError(MtException(msg));
       }
     } else if (type == '!fatal') {
-      final completer = _completersByTag.remove(tag);
-      _rowsByTag.remove(tag);
-      if (completer != null && !completer.isCompleted) {
-        completer.completeError(const MtException('Fatal error'));
+      final c = _completer;
+      _completer = null;
+      if (c != null && !c.isCompleted) {
+        c.completeError(const MtException('Fatal error from router'));
       }
       close();
     }
   }
 
-  Future<List<String>> _sendLoginCommand(
-    String path, {
-    Map<String, String>? args,
-  }) async {
-    if (_socket == null) throw const MtException('Not connected');
-
-    final completer = Completer<List<String>>();
-    _loginCompleter = completer;
-    _loginReply.clear();
-    _inLogin = true;
-
-    final words = <String>[path];
-    if (args != null) {
-      for (final e in args.entries) {
-        words.add('=${e.key}=${e.value}');
-      }
-    }
-
-    final buffer = <int>[];
-    for (final w in words) buffer.addAll(_encodeWord(w));
-    buffer.add(0);
-    _socket!.add(buffer);
-    await _socket!.flush();
-
-    try {
-      return await completer.future.timeout(const Duration(seconds: 15));
-    } on TimeoutException {
-      throw const MtException(
-        'Login timeout - router did not respond. Check API on port 8728.',
-      );
-    } finally {
-      _inLogin = false;
-      _loginCompleter = null;
-    }
-  }
-
-  // ===== THIS IS THE FIXED FUNCTION (tag without leading '=') =====
   Future<List<Map<String, String>>> _sendCommand(
     String path, {
     Map<String, String>? args,
     List<String> queries = const [],
-  }) async {
-    if (_socket == null) throw const MtException('Not connected');
-    final tag = _nextTag++;
-    final completer = Completer<List<Map<String, String>>>();
-    _completersByTag[tag] = completer;
-    _rowsByTag[tag] = [];
+  }) {
+    final job = _queue.then((_) async {
+      if (_socket == null || !connected) {
+        throw const MtException('Not connected');
+      }
 
-    final words = <String>[path, '.tag=$tag'];
-    if (args != null) {
-      for (final e in args.entries) words.add('=${e.key}=${e.value}');
-    }
-    for (final q in queries) words.add(q);
+      final words = <String>[path];
+      if (args != null) {
+        for (final e in args.entries) {
+          words.add('=${e.key}=${e.value}');
+        }
+      }
+      for (final q in queries) {
+        words.add(q);
+      }
 
-    final buffer = <int>[];
-    for (final w in words) buffer.addAll(_encodeWord(w));
-    buffer.add(0);
-    _socket!.add(buffer);
-    await _socket!.flush();
+      final buffer = <int>[];
+      for (final w in words) buffer.addAll(_encodeWord(w));
+      buffer.add(0);
 
-    return completer.future.timeout(
-      const Duration(seconds: 60),
-      onTimeout: () {
-        _completersByTag.remove(tag);
-        _rowsByTag.remove(tag);
-        throw const MtException('Command timeout');
-      },
-    );
+      _rows.clear();
+      final completer = Completer<List<Map<String, String>>>();
+      _completer = completer;
+
+      _socket!.add(buffer);
+      await _socket!.flush();
+
+      return completer.future.timeout(
+        const Duration(seconds: 60),
+        onTimeout: () {
+          _completer = null;
+          throw const MtException('Command timeout');
+        },
+      );
+    });
+
+    _queue = job.then<void>((_) {}, onError: (Object e, StackTrace s) {});
+    return job;
   }
 
   Future<MtResult> login(String host, String user, String pass) async {
     try {
       disconnect();
-
       _socket = await Socket.connect(
         host,
         8728,
         timeout: const Duration(seconds: 5),
       );
       _buffer.clear();
-      _rowsByTag.clear();
-      _completersByTag.clear();
-
+      _rows.clear();
       _sub = _socket!.listen(
         _onData,
         onError: (e) => connected = false,
         onDone: () => connected = false,
       );
 
-      final firstReply = await _sendLoginCommand(
+      // Mark connected for the queue to allow commands
+      connected = true;
+
+      final firstReply = await _sendCommand(
         '/login',
         args: {'name': user, 'password': pass},
       );
 
       String? challenge;
-      for (final w in firstReply) {
-        if (w.startsWith('=ret=')) {
-          challenge = w.substring(5);
+      for (final row in firstReply) {
+        if (row.containsKey('ret')) {
+          challenge = row['ret'];
+          break;
         }
       }
 
@@ -298,28 +247,29 @@ class MtApi {
         }
         final input = <int>[0, ...utf8.encode(pass), ...challengeBytes];
         final digest = md5.convert(input);
-        await _sendLoginCommand('/login', args: {
+        await _sendCommand('/login', args: {
           'name': user,
           'response': '00$digest',
         });
       }
 
-      connected = true;
-
       _heartbeat?.cancel();
       _heartbeat = Timer.periodic(const Duration(minutes: 2), (timer) async {
         if (!connected) return;
         try {
-          await _sendCommand('/system/clock/print');
+          await _sendCommand('/system/clock/print', args: {'.proplist': 'uptime'});
         } catch (_) {}
       });
 
       return const MtResult(true, 'Connected successfully!');
     } on TimeoutException {
+      connected = false;
       return const MtResult(false, 'Connection timeout (5s).');
     } on SocketException {
+      connected = false;
       return const MtResult(false, 'Router unreachable. Check IP & API port.');
     } catch (e) {
+      connected = false;
       if (e is MtException) return MtResult(false, e.message);
       return MtResult(false, 'Failed: $e');
     }
@@ -422,6 +372,8 @@ class MtApi {
     });
   }
 
+  // Sequential creation (reliable) — each item waits for the previous.
+  // Batches are used only to report progress and add small pauses.
   Future<int> createVouchersBulk(
     List<Map<String, String>> vouchers,
     void Function(int completed, int total, int failed)? onProgress, {
@@ -434,24 +386,21 @@ class MtApi {
     int failed = 0;
     final total = vouchers.length;
 
-    for (int i = 0; i < total; i += batchSize) {
-      final batch = vouchers.skip(i).take(batchSize).toList();
-      final futures = <Future>[];
-      for (final v in batch) {
-        futures.add(
-          _sendCommand('/ip/hotspot/user/add', args: v).then((_) {
-            completed++;
-          }).catchError((e) {
-            failed++;
-          }),
-        );
+    for (int i = 0; i < total; i++) {
+      final v = vouchers[i];
+      try {
+        await _sendCommand('/ip/hotspot/user/add', args: v);
+        completed++;
+      } catch (_) {
+        failed++;
       }
-      await Future.wait(futures);
-      onProgress?.call(completed, total, failed);
-      if (i + batchSize < total) {
+
+      if ((i + 1) % batchSize == 0) {
+        onProgress?.call(completed, total, failed);
         await Future.delayed(const Duration(milliseconds: 20));
       }
     }
+    onProgress?.call(completed, total, failed);
     return completed;
   }
 
@@ -499,20 +448,10 @@ class MtApi {
     _heartbeat?.cancel();
     _heartbeat = null;
 
-    if (_loginCompleter != null && !_loginCompleter!.isCompleted) {
-      _loginCompleter!.completeError(const MtException('Disconnected'));
-    }
-    _loginCompleter = null;
-    _inLogin = false;
-    _loginReply.clear();
-
-    final completers = List<Completer>.from(_completersByTag.values);
-    _completersByTag.clear();
-    _rowsByTag.clear();
-    for (final c in completers) {
-      if (!c.isCompleted) {
-        c.completeError(const MtException('Disconnected'));
-      }
+    final c = _completer;
+    _completer = null;
+    if (c != null && !c.isCompleted) {
+      c.completeError(const MtException('Disconnected'));
     }
 
     _sub?.cancel();
