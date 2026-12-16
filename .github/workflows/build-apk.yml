@@ -33,25 +33,47 @@ jobs:
             cp -r lib /tmp/app_src/lib
             flutter create . --platforms=android --project-name mikrotik_voucher_studio --org com.vsatik.mikroprint
             cp /tmp/app_src/pubspec.yaml pubspec.yaml
-            rm -rf lib
+            rm -rf lib test
             cp -r /tmp/app_src/lib lib
           fi
 
-      - name: Configure Android permissions for MikroTik LAN access
+      - name: Configure Android permissions and Gradle memory
         run: |
-          MANIFEST="android/app/src/main/AndroidManifest.xml"
-          if ! grep -q "android.permission.INTERNET" "$MANIFEST"; then
-            sed -i 's/<application/<uses-permission android:name="android.permission.INTERNET"\/>\n    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"\/>\n    <application/' "$MANIFEST"
-          fi
-          if ! grep -q "usesCleartextTraffic" "$MANIFEST"; then
-            sed -i 's/<application /<application android:usesCleartextTraffic="true" /' "$MANIFEST"
-          fi
+          python3 - << 'EOF'
+          from pathlib import Path
+
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          text = manifest.read_text(encoding="utf-8")
+
+          perms = ""
+          if "android.permission.INTERNET" not in text:
+              perms += '    <uses-permission android:name="android.permission.INTERNET"/>\n'
+          if "android.permission.ACCESS_NETWORK_STATE" not in text:
+              perms += '    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>\n'
+
+          if perms:
+              text = text.replace("<application", perms + "    <application", 1)
+
+          if "usesCleartextTraffic" not in text:
+              text = text.replace("<application", '<application android:usesCleartextTraffic="true"', 1)
+
+          manifest.write_text(text, encoding="utf-8")
+
+          gradle_props = Path("android/gradle.properties")
+          props_text = gradle_props.read_text(encoding="utf-8") if gradle_props.exists() else ""
+          if "Xmx" not in props_text:
+              props_text += "\norg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g\n"
+              gradle_props.write_text(props_text, encoding="utf-8")
+          EOF
 
       - name: Install dependencies
         run: flutter pub get
 
+      - name: Analyze Dart code
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+
       - name: Build Release APK
-        run: flutter build apk --release --no-tree-shake-icons
+        run: flutter build apk --release --no-tree-shake-icons --verbose
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
