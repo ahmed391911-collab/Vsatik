@@ -45,17 +45,14 @@ class MtApi {
   final List<int> _buffer = [];
   bool connected = false;
 
-  // Tag-based concurrency for commands AFTER login
   int _nextTag = 1;
   final Map<int, Completer<List<Map<String, String>>>> _completersByTag = {};
   final Map<int, List<Map<String, String>>> _rowsByTag = {};
 
-  // Special login path (no tag)
   bool _inLogin = false;
   Completer<List<String>>? _loginCompleter;
   final List<String> _loginReply = [];
 
-  // Duplicate prevention
   final Set<String> _knownCodes = {};
 
   List<int> _encodeWord(String word) {
@@ -75,9 +72,6 @@ class MtApi {
     ];
   }
 
-  // ==========================================
-  // Buffer / sentence parser
-  // ==========================================
   void _onData(Uint8List data) {
     _buffer.addAll(data);
     int offset = 0;
@@ -134,7 +128,6 @@ class MtApi {
     if (words.isEmpty) return;
     final type = words.first;
 
-    // ===== Special login path (no tag) =====
     if (_inLogin) {
       if (type == '!done') {
         final completer = _loginCompleter;
@@ -156,7 +149,6 @@ class MtApi {
       return;
     }
 
-    // ===== Tag-based path =====
     int? tag;
     final row = <String, String>{};
     for (var i = 1; i < words.length; i++) {
@@ -196,9 +188,6 @@ class MtApi {
     }
   }
 
-  // ==========================================
-  // Send raw login command (NO tag)
-  // ==========================================
   Future<List<String>> _sendLoginCommand(
     String path, {
     Map<String, String>? args,
@@ -235,9 +224,7 @@ class MtApi {
     }
   }
 
-  // ==========================================
-  // Send tagged command (AFTER login)
-  // ==========================================
+  // ===== THIS IS THE FIXED FUNCTION (tag without leading '=') =====
   Future<List<Map<String, String>>> _sendCommand(
     String path, {
     Map<String, String>? args,
@@ -249,7 +236,7 @@ class MtApi {
     _completersByTag[tag] = completer;
     _rowsByTag[tag] = [];
 
-    final words = <String>[path, '=.tag=$tag'];
+    final words = <String>[path, '.tag=$tag'];
     if (args != null) {
       for (final e in args.entries) words.add('=${e.key}=${e.value}');
     }
@@ -271,9 +258,6 @@ class MtApi {
     );
   }
 
-  // ==========================================
-  // Login flow
-  // ==========================================
   Future<MtResult> login(String host, String user, String pass) async {
     try {
       disconnect();
@@ -293,7 +277,6 @@ class MtApi {
         onDone: () => connected = false,
       );
 
-      // --- Step 1: /login without tag ---
       final firstReply = await _sendLoginCommand(
         '/login',
         args: {'name': user, 'password': pass},
@@ -306,7 +289,6 @@ class MtApi {
         }
       }
 
-      // --- Step 2: If challenge, respond with MD5 ---
       if (challenge != null && challenge.isNotEmpty) {
         final challengeBytes = <int>[];
         for (var i = 0; i < challenge.length; i += 2) {
@@ -324,7 +306,6 @@ class MtApi {
 
       connected = true;
 
-      // Heartbeat to keep the API session alive
       _heartbeat?.cancel();
       _heartbeat = Timer.periodic(const Duration(minutes: 2), (timer) async {
         if (!connected) return;
@@ -344,9 +325,6 @@ class MtApi {
     }
   }
 
-  // ==========================================
-  // Read data
-  // ==========================================
   Future<List<Map<String, String>>> getProfiles() async {
     if (!connected) throw const MtException('Not connected');
     return _sendCommand('/ip/hotspot/user/profile/print', args: {
@@ -385,9 +363,6 @@ class MtApi {
     }
   }
 
-  // ==========================================
-  // User actions
-  // ==========================================
   Future<void> deleteUser(String id) async {
     await _sendCommand('/ip/hotspot/user/remove', args: {'.id': id});
   }
@@ -417,9 +392,6 @@ class MtApi {
     });
   }
 
-  // ==========================================
-  // Profile actions
-  // ==========================================
   Future<void> deleteProfile(String id) async {
     await _sendCommand('/ip/hotspot/user/profile/remove', args: {'.id': id});
   }
@@ -450,9 +422,6 @@ class MtApi {
     });
   }
 
-  // ==========================================
-  // Concurrent bulk voucher creation
-  // ==========================================
   Future<int> createVouchersBulk(
     List<Map<String, String>> vouchers,
     void Function(int completed, int total, int failed)? onProgress, {
@@ -486,9 +455,6 @@ class MtApi {
     return completed;
   }
 
-  // ==========================================
-  // Duplicate prevention
-  // ==========================================
   Future<void> refreshKnownCodes() async {
     if (!connected) throw const MtException('Not connected');
     try {
@@ -529,14 +495,10 @@ class MtApi {
     return codes;
   }
 
-  // ==========================================
-  // Connection management
-  // ==========================================
   void close() {
     _heartbeat?.cancel();
     _heartbeat = null;
 
-    // Fail any pending login
     if (_loginCompleter != null && !_loginCompleter!.isCompleted) {
       _loginCompleter!.completeError(const MtException('Disconnected'));
     }
@@ -544,7 +506,6 @@ class MtApi {
     _inLogin = false;
     _loginReply.clear();
 
-    // Fail any pending tagged commands
     final completers = List<Completer>.from(_completersByTag.values);
     _completersByTag.clear();
     _rowsByTag.clear();
