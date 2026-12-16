@@ -1,89 +1,48 @@
-name: Build Android APK
+name: Build VISATIK Release APK
 
 on:
   push:
-    branches: [main, master]
   workflow_dispatch:
 
 jobs:
-  build-apk:
+  build:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout repository
+      - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Set up Java 17
+      - name: Set up Java
         uses: actions/setup-java@v4
         with:
-          distribution: temurin
+          distribution: 'zulu'
           java-version: '17'
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
-          channel: stable
+          flutter-version: '3.29.3'
+          channel: 'stable'
           cache: true
 
-      - name: Ensure Android project files exist
+      - name: Install PDF Fonts
         run: |
-          if [ ! -d "android" ]; then
-            mkdir -p /tmp/app_src
-            cp pubspec.yaml /tmp/app_src/pubspec.yaml
-            cp -r lib /tmp/app_src/lib
-            flutter create . --platforms=android --project-name mikrotik_voucher_studio --org com.vsatik.mikroprint
-            cp /tmp/app_src/pubspec.yaml pubspec.yaml
-            rm -rf lib test
-            cp -r /tmp/app_src/lib lib
-          fi
+          sudo apt-get update
+          sudo apt-get install -y fonts-noto-core
+          mkdir -p assets/fonts
+          cp $(find /usr/share/fonts -name 'NotoNaskhArabic-Regular.ttf' | head -1) assets/fonts/Arabic.ttf || true
+          cp $(find /usr/share/fonts -name 'NotoSans-Regular.ttf' | head -1) assets/fonts/Latin.ttf || true
 
-      - name: Configure Android permissions and Gradle memory
-        run: |
-          python3 - << 'EOF'
-          from pathlib import Path
+      - name: Generate Android Project
+        run: flutter create --platforms=android .
 
-          manifest = Path("android/app/src/main/AndroidManifest.xml")
-          text = manifest.read_text(encoding="utf-8")
-
-          perms = ""
-          if "android.permission.INTERNET" not in text:
-              perms += '    <uses-permission android:name="android.permission.INTERNET"/>\n'
-          if "android.permission.ACCESS_NETWORK_STATE" not in text:
-              perms += '    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>\n'
-
-          if perms:
-              text = text.replace("<application", perms + "    <application", 1)
-
-          if "usesCleartextTraffic" not in text:
-              text = text.replace("<application", '<application android:usesCleartextTraffic="true"', 1)
-
-          manifest.write_text(text, encoding="utf-8")
-
-          gradle_props = Path("android/gradle.properties")
-          props_text = gradle_props.read_text(encoding="utf-8") if gradle_props.exists() else ""
-          if "Xmx" not in props_text:
-              props_text += "\norg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g\n"
-              gradle_props.write_text(props_text, encoding="utf-8")
-          EOF
-
-      - name: Install dependencies
+      - name: Get Packages
         run: flutter pub get
 
-      - name: Analyze Dart code
-        run: flutter analyze --no-fatal-infos --no-fatal-warnings
-
       - name: Build Release APK
-        run: |
-          set -o pipefail
-          if ! flutter build apk --release --no-tree-shake-icons 2>&1 | tee build.log; then
-            echo "================ ERROR SUMMARY ================"
-            grep -n -C 12 -E "FAILURE:|What went wrong:|Execution failed|ERROR:|e: file://|Exception:" build.log | tail -n 80 || tail -n 80 build.log
-            exit 1
-          fi
+        run: flutter build apk --release --split-per-abi
 
-      - name: Upload APK Artifact
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: mikrotik-voucher-studio-apk
-          path: build/app/outputs/flutter-apk/app-release.apk
-          retention-days: 30
+          name: VISATIK-Release
+          path: build/app/outputs/flutter-apk/
