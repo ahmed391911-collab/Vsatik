@@ -1,904 +1,1569 @@
-import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math';
-import 'dart:typed_data';
-import 'package:crypto/crypto.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
+import 'package:printing/printing.dart';
+import 'mikrotik.dart';
 
-enum MikroTikProtocol { api, apiSsl, restHttp, restHttps }
-
-enum AuthMode { voucher, usernameOnly, userpass }
-
-enum CharsetMode { numbers, upperSafe, lowerSafe, alphanumeric }
-
-enum PaperFormat { a4, a5, thermal80, thermal58 }
-
-class Voucher {
-  final String id;
-  final String username;
-  final String password;
-  final String profile;
-  final String timeLimit;
-  final String dataLimit;
-  final String speedLimit;
-  final String price;
-  final String comment;
-  final String server;
-  bool synced;
-
-  Voucher({
-    required this.id,
-    required this.username,
-    required this.password,
-    required this.profile,
-    required this.timeLimit,
-    required this.dataLimit,
-    required this.speedLimit,
-    required this.price,
-    required this.comment,
-    this.server = 'all',
-    this.synced = false,
-  });
-
-  Map<String, dynamic> toJson() => {
-        'id': id,
-        'username': username,
-        'password': password,
-        'profile': profile,
-        'timeLimit': timeLimit,
-        'dataLimit': dataLimit,
-        'speedLimit': speedLimit,
-        'price': price,
-        'comment': comment,
-        'server': server,
-        'synced': synced,
-      };
-
-  factory Voucher.fromJson(Map<String, dynamic> json) => Voucher(
-        id: (json['id'] ?? '').toString(),
-        username: (json['username'] ?? '').toString(),
-        password: (json['password'] ?? '').toString(),
-        profile: (json['profile'] ?? 'default').toString(),
-        timeLimit: (json['timeLimit'] ?? '').toString(),
-        dataLimit: (json['dataLimit'] ?? '').toString(),
-        speedLimit: (json['speedLimit'] ?? '').toString(),
-        price: (json['price'] ?? '').toString(),
-        comment: (json['comment'] ?? '').toString(),
-        server: (json['server'] ?? 'all').toString(),
-        synced: json['synced'] == true,
-      );
+void main() {
+  runApp(const MyApp());
 }
 
-class GeneratorSettings {
-  int quantity;
-  AuthMode authMode;
-  String prefix;
-  int codeLength;
-  int passwordLength;
-  CharsetMode charset;
-  String profile;
-  String timeLimit;
-  String dataLimit;
-  String speedLimit;
-  String price;
-  String server;
-  String batchComment;
-
-  GeneratorSettings({
-    this.quantity = 40,
-    this.authMode = AuthMode.voucher,
-    this.prefix = '',
-    this.codeLength = 6,
-    this.passwordLength = 4,
-    this.charset = CharsetMode.numbers,
-    this.profile = '1Day-3GB',
-    this.timeLimit = '1d',
-    this.dataLimit = '3G',
-    this.speedLimit = '6M/2M',
-    this.price = '5',
-    this.server = 'all',
-    this.batchComment = 'hotspot-batch',
-  });
-}
-
-class StudioConfig {
-  String networkName;
-  String loginUrl;
-  String currency;
-  String supportPhone;
-  String footerNote;
-  PaperFormat paperFormat;
-  int columns;
-  int rows;
-  bool showQr;
-  bool showSpeed;
-  bool showCutGuides;
-
-  StudioConfig({
-    this.networkName = 'شبكة الواي فاي السريعة',
-    this.loginUrl = 'http://wifi.net/login',
-    this.currency = 'ر.س',
-    this.supportPhone = '0500000000',
-    this.footerNote = 'صالح لجهاز واحد · حافظ على سرية الكود',
-    this.paperFormat = PaperFormat.a4,
-    this.columns = 4,
-    this.rows = 10,
-    this.showQr = true,
-    this.showSpeed = true,
-    this.showCutGuides = true,
-  });
-}
-
-class MikroTikConfig {
-  String host;
-  int port;
-  String username;
-  String password;
-  MikroTikProtocol protocol;
-  bool ignoreTlsErrors;
-
-  MikroTikConfig({
-    this.host = '192.168.88.1',
-    this.port = 8728,
-    this.username = 'admin',
-    this.password = '',
-    this.protocol = MikroTikProtocol.api,
-    this.ignoreTlsErrors = true,
-  });
-
-  Map<String, dynamic> toJson() => {
-        'host': host,
-        'port': port,
-        'username': username,
-        'password': password,
-        'protocol': protocol.name,
-        'ignoreTlsErrors': ignoreTlsErrors,
-      };
-
-  factory MikroTikConfig.fromJson(Map<String, dynamic> json) => MikroTikConfig(
-        host: (json['host'] ?? '192.168.88.1').toString(),
-        port: (json['port'] is int)
-            ? json['port'] as int
-            : int.tryParse((json['port'] ?? '8728').toString()) ?? 8728,
-        username: (json['username'] ?? 'admin').toString(),
-        password: (json['password'] ?? '').toString(),
-        protocol: MikroTikProtocol.values.firstWhere(
-          (e) => e.name == json['protocol'],
-          orElse: () => MikroTikProtocol.api,
-        ),
-        ignoreTlsErrors: json['ignoreTlsErrors'] != false,
-      );
-}
-
-class MikroTikProfileInfo {
-  final String name;
-  final String rateLimit;
-  final String sharedUsers;
-  final String sessionTimeout;
-
-  MikroTikProfileInfo({
-    required this.name,
-    this.rateLimit = '',
-    this.sharedUsers = '1',
-    this.sessionTimeout = '',
-  });
-}
-
-class RouterTestResult {
-  final String identity;
-  final String version;
-  final String boardName;
-  final String uptime;
-  final List<MikroTikProfileInfo> profiles;
-
-  RouterTestResult({
-    required this.identity,
-    required this.version,
-    required this.boardName,
-    required this.uptime,
-    required this.profiles,
-  });
-}
-
-class SyncResult {
-  int total;
-  int added;
-  int skipped;
-  int failed;
-  List<String> errors;
-
-  SyncResult({
-    required this.total,
-    this.added = 0,
-    this.skipped = 0,
-    this.failed = 0,
-    List<String>? errors,
-  }) : errors = errors ?? [];
-}
-
-class SavedBatch {
-  final String id;
-  final String name;
-  final String createdAt;
-  final String profile;
-  final int count;
-  final String price;
-  final String currency;
-  final List<Voucher> vouchers;
-
-  SavedBatch({
-    required this.id,
-    required this.name,
-    required this.createdAt,
-    required this.profile,
-    required this.count,
-    required this.price,
-    required this.currency,
-    required this.vouchers,
-  });
-
-  Map<String, dynamic> toJson() => {
-        'id': id,
-        'name': name,
-        'createdAt': createdAt,
-        'profile': profile,
-        'count': count,
-        'price': price,
-        'currency': currency,
-        'vouchers': vouchers.map((v) => v.toJson()).toList(),
-      };
-
-  factory SavedBatch.fromJson(Map<String, dynamic> json) => SavedBatch(
-        id: (json['id'] ?? '').toString(),
-        name: (json['name'] ?? '').toString(),
-        createdAt: (json['createdAt'] ?? '').toString(),
-        profile: (json['profile'] ?? '').toString(),
-        count: (json['count'] is int) ? json['count'] as int : 0,
-        price: (json['price'] ?? '').toString(),
-        currency: (json['currency'] ?? '').toString(),
-        vouchers: (json['vouchers'] as List<dynamic>? ?? [])
-            .map((e) => Voucher.fromJson(Map<String, dynamic>.from(e as Map)))
-            .toList(),
-      );
-}
-
-class VoucherToolbox {
-  static const Map<CharsetMode, String> _charsets = {
-    CharsetMode.numbers: '0123456789',
-    CharsetMode.upperSafe: '23456789ABCDEFGHJKMNPQRSTUVWXYZ',
-    CharsetMode.lowerSafe: '23456789abcdefghjkmnpqrstuvwxyz',
-    CharsetMode.alphanumeric:
-        '23456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz',
-  };
-
-  static final Random _rng = Random.secure();
-
-  static String _randomString(int length, String chars) {
-    final buf = StringBuffer();
-    for (var i = 0; i < length; i++) {
-      buf.write(chars[_rng.nextInt(chars.length)]);
-    }
-    return buf.toString();
-  }
-
-  static List<Voucher> generateBatch(GeneratorSettings settings) {
-    final count = settings.quantity.clamp(1, 5000);
-    final chars = _charsets[settings.charset]!;
-    final used = <String>{};
-    final list = <Voucher>[];
-    final now = DateTime.now().millisecondsSinceEpoch;
-
-    for (var i = 0; i < count; i++) {
-      var username = '';
-      var attempts = 0;
-      do {
-        username =
-            '${settings.prefix.trim()}${_randomString(settings.codeLength, chars)}';
-        attempts++;
-      } while (used.contains(username) && attempts < 200);
-      used.add(username);
-
-      final password = switch (settings.authMode) {
-        AuthMode.usernameOnly => '',
-        AuthMode.voucher => username,
-        AuthMode.userpass => _randomString(settings.passwordLength, chars),
-      };
-
-      list.add(Voucher(
-        id: '$now-$i',
-        username: username,
-        password: password,
-        profile: settings.profile.trim().isEmpty
-            ? 'default'
-            : settings.profile.trim(),
-        timeLimit: settings.timeLimit.trim(),
-        dataLimit: settings.dataLimit.trim(),
-        speedLimit: settings.speedLimit.trim(),
-        price: settings.price.trim(),
-        comment: settings.batchComment.trim().isEmpty
-            ? 'hotspot-batch'
-            : settings.batchComment.trim(),
-        server: settings.server.trim().isEmpty ? 'all' : settings.server.trim(),
-      ));
-    }
-    return list;
-  }
-
-  static String buildQrPayload(String loginUrl, Voucher v) {
-    final base = (loginUrl.trim().isEmpty ? 'http://wifi.net/login' : loginUrl)
-        .trim()
-        .replaceAll(RegExp(r'/+$'), '');
-    final sep = base.contains('?') ? '&' : '?';
-    final u = Uri.encodeQueryComponent(v.username);
-    if (v.password.isEmpty) return '$base${sep}username=$u';
-    final p = Uri.encodeQueryComponent(v.password);
-    return '$base${sep}username=$u&password=$p';
-  }
-
-  static int? parseDataLimitToBytes(String? val) {
-    if (val == null) return null;
-    final clean = val.trim().toUpperCase();
-    if (clean.isEmpty ||
-        clean == 'مفتوح' ||
-        clean == 'UNLIMITED' ||
-        clean == '0') {
-      return null;
-    }
-    final m =
-        RegExp(r'^(\d+(?:\.\d+)?)\s*(K|KB|M|MB|G|GB|T|TB)?$').firstMatch(clean);
-    if (m == null) return null;
-    final numVal = double.tryParse(m.group(1)!) ?? 0;
-    final unit = m.group(2) ?? 'M';
-    if (unit.startsWith('K')) return (numVal * 1024).round();
-    if (unit.startsWith('M')) return (numVal * 1024 * 1024).round();
-    if (unit.startsWith('G')) return (numVal * 1024 * 1024 * 1024).round();
-    if (unit.startsWith('T')) {
-      return (numVal * 1024 * 1024 * 1024 * 1024).round();
-    }
-    return null;
-  }
-
-  static String formatBytesToLimit(String? bytesStr) {
-    if (bytesStr == null || bytesStr.isEmpty) return 'مفتوح';
-    final bytes = double.tryParse(bytesStr);
-    if (bytes == null || bytes <= 0) return 'مفتوح';
-    if (bytes >= 1024 * 1024 * 1024) {
-      final g = ((bytes / (1024 * 1024 * 1024)) * 10).round() / 10;
-      return '${g}G';
-    }
-    if (bytes >= 1024 * 1024) {
-      return '${(bytes / (1024 * 1024)).round()}M';
-    }
-    return '${(bytes / 1024).round()}K';
-  }
-
-  static String generateRouterOsScript(List<Voucher> vouchers, String batch) {
-    final lines = <String>[
-      '# MikroTik RouterOS Hotspot Vouchers Script',
-      '# Batch: $batch | Count: ${vouchers.length}',
-      '/ip hotspot user',
-    ];
-    for (final v in vouchers) {
-      final parts = <String>[
-        'add name="${_esc(v.username)}"',
-        'password="${_esc(v.password)}"',
-        'profile="${_esc(v.profile)}"',
-      ];
-      if (v.server.isNotEmpty && v.server != 'all') {
-        parts.add('server="${_esc(v.server)}"');
-      }
-      if (v.timeLimit.isNotEmpty && v.timeLimit != 'مفتوح') {
-        parts.add('limit-uptime="${_esc(v.timeLimit)}"');
-      }
-      final bytes = parseDataLimitToBytes(v.dataLimit);
-      if (bytes != null && bytes > 0) {
-        parts.add('limit-bytes-total=$bytes');
-      }
-      if (v.comment.isNotEmpty) {
-        parts.add('comment="${_esc(v.comment)}"');
-      }
-      lines.add(parts.join(' '));
-    }
-    return lines.join('\n');
-  }
-
-  static String _esc(String s) =>
-      s.replaceAll(r'\', r'\\').replaceAll('"', r'\"');
-}
-
-class _PendingCommand {
-  final Completer<({List<Map<String, String>> rows, Map<String, String> done})>
-      completer = Completer();
-  final List<Map<String, String>> rows = [];
-  String? trapMessage;
-}
-
-class RouterOsApiSession {
-  final MikroTikConfig config;
-  Socket? _socket;
-  final BytesBuilder _buffer = BytesBuilder(copy: false);
-  final List<String> _currentSentence = [];
-  final List<_PendingCommand> _pending = [];
-
-  RouterOsApiSession(this.config);
-
-  static Uint8List _encodeWord(String word) {
-    final data = utf8.encode(word);
-    final len = data.length;
-    late Uint8List lenBytes;
-    if (len < 0x80) {
-      lenBytes = Uint8List.fromList([len]);
-    } else if (len < 0x4000) {
-      final val = len | 0x8000;
-      lenBytes = Uint8List.fromList([(val >> 8) & 0xff, val & 0xff]);
-    } else if (len < 0x200000) {
-      final val = len | 0xc00000;
-      lenBytes = Uint8List.fromList([
-        (val >> 16) & 0xff,
-        (val >> 8) & 0xff,
-        val & 0xff,
-      ]);
-    } else if (len < 0x10000000) {
-      final val = len | 0xe0000000;
-      lenBytes = Uint8List.fromList([
-        (val >> 24) & 0xff,
-        (val >> 16) & 0xff,
-        (val >> 8) & 0xff,
-        val & 0xff,
-      ]);
-    } else {
-      lenBytes = Uint8List.fromList([
-        0xf0,
-        (len >> 24) & 0xff,
-        (len >> 16) & 0xff,
-        (len >> 8) & 0xff,
-        len & 0xff,
-      ]);
-    }
-    final out = BytesBuilder(copy: false);
-    out.add(lenBytes);
-    out.add(data);
-    return out.toBytes();
-  }
-
-  static ({int length, int bytesRead})? _decodeLength(Uint8List buf) {
-    if (buf.isEmpty) return null;
-    final b0 = buf[0];
-    if ((b0 & 0x80) == 0) {
-      return (length: b0, bytesRead: 1);
-    }
-    if ((b0 & 0xc0) == 0x80) {
-      if (buf.length < 2) return null;
-      return (length: ((b0 & 0x3f) << 8) | buf[1], bytesRead: 2);
-    }
-    if ((b0 & 0xe0) == 0xc0) {
-      if (buf.length < 3) return null;
-      return (
-        length: ((b0 & 0x1f) << 16) | (buf[1] << 8) | buf[2],
-        bytesRead: 3
-      );
-    }
-    if ((b0 & 0xf0) == 0xe0) {
-      if (buf.length < 4) return null;
-      return (
-        length: ((b0 & 0x0f) << 24) |
-            (buf[1] << 16) |
-            (buf[2] << 8) |
-            buf[3],
-        bytesRead: 4
-      );
-    }
-    if (buf.length < 5) return null;
-    return (
-      length:
-          (buf[1] << 24) | (buf[2] << 16) | (buf[3] << 8) | buf[4],
-      bytesRead: 5
+class MyApp extends StatelessWidget {
+  const MyApp({super.key});
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'VISATIK',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
+        brightness: Brightness.light,
+        scaffoldBackgroundColor: const Color(0xFFF5F5F0),
+        primaryColor: const Color(0xFF6A4C93),
+        fontFamily: 'Cairo',
+      ),
+      home: const LoginScreen(),
     );
+  }
+}
+
+class SavedRouter {
+  final String name, ip, user, pass;
+  SavedRouter({required this.name, required this.ip, required this.user, required this.pass});
+  Map<String, dynamic> toJson() => {'name': name, 'ip': ip, 'user': user, 'pass': pass};
+  factory SavedRouter.fromJson(Map<String, dynamic> json) => SavedRouter(
+    name: json['name'] ?? '',
+    ip: json['ip'] ?? '',
+    user: json['user'] ?? '',
+    pass: json['pass'] ?? '',
+  );
+}
+
+// ==========================================
+// شاشة تسجيل الدخول
+// ==========================================
+class LoginScreen extends StatefulWidget {
+  const LoginScreen({super.key});
+  @override
+  State<LoginScreen> createState() => _LoginScreenState();
+}
+
+class _LoginScreenState extends State<LoginScreen> {
+  final nameController = TextEditingController();
+  final ipController = TextEditingController(text: '192.168.88.1');
+  final userController = TextEditingController(text: 'admin');
+  final passController = TextEditingController();
+
+  List<SavedRouter> savedRouters = [];
+  String status = '';
+  bool busy = false;
+
+  @override
+  void initState() { super.initState(); loadRouters(); }
+
+  Future<void> loadRouters() async {
+    final prefs = await SharedPreferences.getInstance();
+    final String? routersJson = prefs.getString('saved_routers');
+    if (routersJson != null) {
+      final List<dynamic> decoded = jsonDecode(routersJson);
+      setState(() { savedRouters = decoded.map((e) => SavedRouter.fromJson(e)).toList(); });
+    }
+  }
+
+  Future<void> saveRouter() async {
+    if (ipController.text.isEmpty) return;
+    final newRouter = SavedRouter(name: nameController.text, ip: ipController.text, user: userController.text, pass: passController.text);
+    final prefs = await SharedPreferences.getInstance();
+    savedRouters.add(newRouter);
+    await prefs.setString('saved_routers', jsonEncode(savedRouters.map((e) => e.toJson()).toList()));
+    setState(() {});
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم الحفظ بنجاح')));
   }
 
   Future<void> connect() async {
-    try {
-      if (config.protocol == MikroTikProtocol.apiSsl) {
-        _socket = await SecureSocket.connect(
-          config.host,
-          config.port,
-          timeout: const Duration(seconds: 8),
-          onBadCertificate: (_) => config.ignoreTlsErrors,
-        );
-      } else {
-        _socket = await Socket.connect(
-          config.host,
-          config.port,
-          timeout: const Duration(seconds: 8),
-        );
-      }
-    } catch (e) {
-      throw Exception(
-          'تعذر الاتصال بالراوتر (${config.host}:${config.port}): $e');
-    }
+    if (ipController.text.isEmpty) return setState(() => status = 'اكتب IP الراوتر');
+    setState(() { busy = true; status = 'جاري الاتصال...'; });
 
-    _socket!.listen(
-      _onData,
-      onError: (Object err) {
-        for (final p in _pending) {
-          if (!p.completer.isCompleted) {
-            p.completer.completeError(err);
-          }
-        }
-        _pending.clear();
-      },
-      onDone: () {
-        for (final p in _pending) {
-          if (!p.completer.isCompleted) {
-            p.completer
-                .completeError(Exception('تم إغلاق الاتصال من طرف الميكروتك'));
-          }
-        }
-        _pending.clear();
-      },
-    );
+    final result = await MtApi.instance.login(ipController.text.trim(), userController.text.trim(), passController.text.trim());
+    if (!mounted) return;
+    setState(() { busy = false; status = result.message; });
 
-    await _login();
-  }
-
-  void _onData(Uint8List chunk) {
-    _buffer.add(chunk);
-    var data = _buffer.takeBytes();
-
-    var offset = 0;
-    while (offset < data.length) {
-      final slice = Uint8List.sublistView(data, offset);
-      final dec = _decodeLength(slice);
-      if (dec == null) break;
-      if (slice.length < dec.bytesRead + dec.length) break;
-
-      final wordBytes = Uint8List.sublistView(
-          slice, dec.bytesRead, dec.bytesRead + dec.length);
-      offset += dec.bytesRead + dec.length;
-
-      if (dec.length == 0) {
-        final sentence = List<String>.from(_currentSentence);
-        _currentSentence.clear();
-        _dispatchSentence(sentence);
-      } else {
-        _currentSentence.add(utf8.decode(wordBytes, allowMalformed: true));
-      }
-    }
-
-    if (offset < data.length) {
-      _buffer.add(Uint8List.sublistView(data, offset));
+    if (result.ok) {
+      Navigator.push(context, MaterialPageRoute(builder: (_) => DashboardScreen(
+        ip: ipController.text.trim(),
+        name: nameController.text.trim().isEmpty ? 'الراوتر' : nameController.text.trim(),
+      )));
     }
   }
 
-  void _dispatchSentence(List<String> words) {
-    if (_pending.isEmpty || words.isEmpty) return;
-    final type = words[0];
-    final attrs = <String, String>{};
-    for (var i = 1; i < words.length; i++) {
-      final w = words[i];
-      if (w.startsWith('=')) {
-        final eq = w.indexOf('=', 1);
-        if (eq != -1) {
-          attrs[w.substring(1, eq)] = w.substring(eq + 1);
-        }
-      }
-    }
-
-    final active = _pending.first;
-    if (type == '!re') {
-      active.rows.add(attrs);
-    } else if (type == '!trap' || type == '!fatal') {
-      active.trapMessage = attrs['message'] ?? 'خطأ من RouterOS';
-      if (type == '!fatal') {
-        _pending.removeAt(0);
-        if (!active.completer.isCompleted) {
-          active.completer.completeError(Exception(active.trapMessage));
-        }
-      }
-    } else if (type == '!done') {
-      _pending.removeAt(0);
-      if (!active.completer.isCompleted) {
-        if (active.trapMessage != null) {
-          active.completer.completeError(Exception(active.trapMessage));
-        } else {
-          active.completer.complete((rows: active.rows, done: attrs));
-        }
-      }
-    }
+  @override
+  void dispose() {
+    nameController.dispose(); ipController.dispose(); userController.dispose(); passController.dispose();
+    super.dispose();
   }
 
-  Future<({List<Map<String, String>> rows, Map<String, String> done})> send(
-      List<String> words) {
-    if (_socket == null) {
-      return Future.error(Exception('الاتصال بالراوتر غير نشط'));
-    }
-    final cmd = _PendingCommand();
-    _pending.add(cmd);
-
-    final out = BytesBuilder(copy: false);
-    for (final w in words) {
-      out.add(_encodeWord(w));
-    }
-    out.addByte(0);
-    _socket!.add(out.toBytes());
-    return cmd.completer.future.timeout(
-      const Duration(seconds: 15),
-      onTimeout: () => throw TimeoutException('انتهت مهلة الرد من الراوتر'),
+  @override
+  Widget build(BuildContext context) {
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Scaffold(
+        backgroundColor: const Color(0xFFF5F5F0),
+        body: Column(
+          children: [
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 16),
+              color: const Color(0xFF6A4C93),
+              child: const Column(children: [
+                Text('VISATIK - فيساتيك', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: Colors.white)),
+                SizedBox(height: 8),
+                Text('Nyala - أحمد - V12.7', style: TextStyle(fontSize: 14, color: Colors.white70)),
+              ]),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(12.0),
+              child: Row(children: [
+                _topButton('Login 🔐', true, () {}),
+                const SizedBox(width: 8),
+                _topButton('المحفوظة 📡', false, () { showModalBottomSheet(context: context, builder: (ctx) => _buildSavedList(ctx)); }),
+                const SizedBox(width: 8),
+                _topButton('سكان 🔍', false, () { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('قيد التطوير'))); }),
+              ]),
+            ),
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14)),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('Login 🔐', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.black87)),
+                      const SizedBox(height: 16),
+                      _inputField(nameController, 'اسم الراوتر'),
+                      _inputField(ipController, '192.168.88.1', keyboard: TextInputType.number),
+                      _inputField(userController, 'admin'),
+                      _inputField(passController, 'كلمة السر', obscure: true),
+                      const SizedBox(height: 16),
+                      SizedBox(
+                        width: double.infinity, height: 50,
+                        child: ElevatedButton(
+                          onPressed: busy ? null : connect,
+                          style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF2e9e5b), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
+                          child: busy ? const CircularProgressIndicator(color: Colors.white) : const Text('اتصال', style: TextStyle(fontSize: 18, color: Colors.white)),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Center(child: Text(status, style: const TextStyle(color: Colors.orange))),
+                      const SizedBox(height: 12),
+                      SizedBox(
+                        width: double.infinity, height: 50,
+                        child: ElevatedButton(
+                          onPressed: saveRouter,
+                          style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF6A4C93), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
+                          child: const Text('+ حفظ في المحفوظة', style: TextStyle(fontSize: 18, color: Colors.white)),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
-  Future<void> _login() async {
-    final first = await send([
-      '/login',
-      '=name=${config.username}',
-      '=password=${config.password}',
-    ]);
-    final challengeHex = first.done['ret'];
-    if (challengeHex != null && challengeHex.isNotEmpty) {
-      final challenge = <int>[];
-      for (var i = 0; i + 1 < challengeHex.length; i += 2) {
-        challenge.add(int.parse(challengeHex.substring(i, i + 2), radix: 16));
-      }
-      final payload = <int>[0, ...utf8.encode(config.password), ...challenge];
-      final digest = md5.convert(payload).toString();
-      await send([
-        '/login',
-        '=name=${config.username}',
-        '=response=00$digest',
-      ]);
-    }
+  Widget _buildSavedList(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(16), height: 400, color: const Color(0xFFF5F5F0),
+      child: Column(children: [
+        const Text('الراوترات المحفوظة', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.black87)),
+        const SizedBox(height: 10),
+        Expanded(child: savedRouters.isEmpty ? const Center(child: Text('لا توجد راوترات محفوظة')) : ListView.builder(
+          itemCount: savedRouters.length,
+          itemBuilder: (context, index) {
+            final r = savedRouters[index];
+            return Card(
+              color: Colors.white,
+              child: ListTile(
+                title: Text(r.name.isEmpty ? r.ip : r.name, style: const TextStyle(color: Colors.black87)),
+                subtitle: Text(r.ip, style: const TextStyle(color: Colors.black54)),
+                trailing: IconButton(icon: const Icon(Icons.delete, color: Colors.red), onPressed: () async {
+                  final prefs = await SharedPreferences.getInstance();
+                  savedRouters.removeAt(index);
+                  await prefs.setString('saved_routers', jsonEncode(savedRouters.map((e) => e.toJson()).toList()));
+                  setState(() {}); Navigator.pop(context);
+                }),
+                onTap: () {
+                  ipController.text = r.ip; userController.text = r.user; passController.text = r.pass; nameController.text = r.name;
+                  Navigator.pop(context);
+                },
+              ),
+            );
+          },
+        )),
+      ]),
+    );
   }
 
-  void close() {
-    try {
-      _socket?.destroy();
-    } catch (_) {}
-    _socket = null;
+  Widget _topButton(String text, bool isActive, VoidCallback onPressed) {
+    return Expanded(child: GestureDetector(
+      onTap: onPressed,
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        decoration: BoxDecoration(
+          color: isActive ? const Color(0xFF6A4C93) : Colors.white,
+          borderRadius: BorderRadius.circular(10),
+          border: isActive ? Border.all(color: Colors.white, width: 2) : Border.all(color: Colors.grey.shade300),
+        ),
+        child: Center(child: Text(text, style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: isActive ? Colors.white : Colors.black87))),
+      ),
+    ));
+  }
+
+  Widget _inputField(TextEditingController controller, String hint, {bool obscure = false, TextInputType keyboard = TextInputType.text}) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: TextField(
+        controller: controller, obscureText: obscure, keyboardType: keyboard,
+        style: const TextStyle(color: Colors.black87),
+        decoration: InputDecoration(
+          hintText: hint, hintStyle: const TextStyle(color: Colors.grey), filled: true, fillColor: const Color(0xFFF5F5F0),
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: Colors.grey.shade300)),
+          enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: Colors.grey.shade300)),
+          focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: Color(0xFF6A4C93))),
+        ),
+      ),
+    );
   }
 }
 
-class MikroTikClient {
-  static Future<dynamic> _restRequest(
-    MikroTikConfig cfg,
-    String method,
-    String path, [
-    Map<String, dynamic>? body,
-  ]) async {
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
-    if (cfg.ignoreTlsErrors) {
-      client.badCertificateCallback = (_, __, ___) => true;
-    }
+// ==========================================
+// لوحة التحكم
+// ==========================================
+class DashboardScreen extends StatefulWidget {
+  final String ip, name;
+  const DashboardScreen({super.key, required this.ip, required this.name});
+  @override
+  State<DashboardScreen> createState() => _DashboardScreenState();
+}
+
+class _DashboardScreenState extends State<DashboardScreen> {
+  MtSnapshot? snapshot;
+  bool loading = true;
+  String error = '';
+
+  @override
+  void initState() { super.initState(); fetchData(); }
+
+  Future<void> fetchData() async {
+    setState(() { loading = true; error = ''; });
     try {
-      final scheme =
-          cfg.protocol == MikroTikProtocol.restHttps ? 'https' : 'http';
-      final uri = Uri.parse('$scheme://${cfg.host}:${cfg.port}/rest$path');
-      final req = await client.openUrl(method, uri);
-      final auth = base64Encode(utf8.encode('${cfg.username}:${cfg.password}'));
-      req.headers.set('Authorization', 'Basic $auth');
-      req.headers.set('Content-Type', 'application/json');
-      if (body != null) {
-        req.add(utf8.encode(jsonEncode(body)));
-      }
-      final res = await req.close();
-      final text = await res.transform(utf8.decoder).join();
-      if (res.statusCode >= 200 && res.statusCode < 300) {
-        return text.isEmpty ? {} : jsonDecode(text);
-      }
-      throw Exception('HTTP ${res.statusCode}: $text');
-    } finally {
-      client.close();
+      final data = await MtApi.instance.getSnapshot();
+      if (mounted) setState(() { snapshot = data; loading = false; });
+    } catch (e) {
+      if (mounted) setState(() { error = e.toString(); loading = false; });
     }
   }
 
-  static Future<RouterTestResult> testConnection(MikroTikConfig cfg) async {
-    if (cfg.protocol == MikroTikProtocol.restHttp ||
-        cfg.protocol == MikroTikProtocol.restHttps) {
-      final id =
-          await _restRequest(cfg, 'GET', '/system/identity') as Map? ?? {};
-      final res =
-          await _restRequest(cfg, 'GET', '/system/resource') as Map? ?? {};
-      final profs =
-          await _restRequest(cfg, 'GET', '/ip/hotspot/user/profile') as List? ??
-              [];
-      return RouterTestResult(
-        identity: (id['name'] ?? 'MikroTik').toString(),
-        version: (res['version'] ?? '7.x').toString(),
-        boardName: (res['board-name'] ?? 'RouterBOARD').toString(),
-        uptime: (res['uptime'] ?? '').toString(),
-        profiles: profs
-            .map((p) => MikroTikProfileInfo(
-                  name: (p['name'] ?? 'default').toString(),
-                  rateLimit: (p['rate-limit'] ?? '').toString(),
-                  sharedUsers: (p['shared-users'] ?? '1').toString(),
-                  sessionTimeout: (p['session-timeout'] ?? '').toString(),
-                ))
-            .toList(),
+  @override
+  Widget build(BuildContext context) {
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Scaffold(
+        backgroundColor: const Color(0xFFF5F5F0),
+        body: SafeArea(
+          child: Column(
+            children: [
+              Container(
+                width: double.infinity, padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 16),
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(colors: [Color(0xFF6A4C93), Color(0xFF8E44AD)], begin: Alignment.topCenter, end: Alignment.bottomCenter),
+                ),
+                child: const Column(children: [
+                  Text('VISATIK - فيساتيك', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: Colors.white)),
+                  SizedBox(height: 8),
+                  Text('تم الاتصال بالراوتر', style: TextStyle(fontSize: 14, color: Colors.white70)),
+                ]),
+              ),
+              Expanded(
+                child: loading
+                  ? const Center(child: CircularProgressIndicator())
+                  : error.isNotEmpty
+                    ? Center(child: Text(error, style: const TextStyle(color: Colors.red)))
+                    : ListView(
+                        padding: const EdgeInsets.all(16),
+                        children: [
+                          const Center(child: Text('لوحة التحكم - الراوتر', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.black87))),
+                          const SizedBox(height: 16),
+                          Row(children: [
+                            _statCard('الكروت', '${snapshot?.users ?? 0}'),
+                            const SizedBox(width: 8),
+                            _statCard('المتصلين', '${snapshot?.active ?? 0}'),
+                            const SizedBox(width: 8),
+                            _statCard('الراوتر', widget.ip),
+                          ]),
+                          const SizedBox(height: 20),
+                          const Text('📡 البند 2 - هوسبوت', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.black87)),
+                          const SizedBox(height: 10),
+                          _menuItem('👥 المشتركين والباقات', 'المشتركين = الكروت - الباقات = البروفايلات', onTap: () {
+                            Navigator.push(context, MaterialPageRoute(builder: (_) => const SubscribersScreen()));
+                          }),
+                          _menuItem('🎫 بطاقة واحدة', 'إنشاء كرت واحد'),
+                          _menuItem('⚡ طباعة سريعة', 'إنشاء كروت سريعة (تزامن)', onTap: () {
+                            Navigator.push(context, MaterialPageRoute(builder: (_) => const BulkCreateScreen()));
+                          }),
+                          _menuItem('✨ طباعة متقدمة', 'المعاينة فوق أفقي - الطباعة تحت طولي - زر الحقن برة', isSpecial: true, onTap: () {
+                            Navigator.push(context, MaterialPageRoute(builder: (_) => const AdvancedPrintScreen()));
+                          }),
+                          _menuItem('🔐 الصلاحيات', 'تفعيل المراقبة وتنزيل السكربتات'),
+                          const SizedBox(height: 20),
+                          SizedBox(
+                            width: double.infinity, height: 50,
+                            child: ElevatedButton(
+                              onPressed: () {
+                                MtApi.instance.disconnect();
+                                Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const LoginScreen()));
+                              },
+                              style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFC0392B), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
+                              child: const Text('⬅ رجوع للراوترات', style: TextStyle(fontSize: 18, color: Colors.white)),
+                            ),
+                          ),
+                        ],
+                      ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _statCard(String title, String value) {
+    return Expanded(child: Container(
+      padding: const EdgeInsets.symmetric(vertical: 16),
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12), boxShadow: [BoxShadow(color: Colors.black12, blurRadius: 4)]),
+      child: Column(children: [
+        Text(title, style: const TextStyle(fontSize: 14, color: Colors.black54)),
+        const SizedBox(height: 8),
+        Text(value, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.black87)),
+      ]),
+    ));
+  }
+
+  Widget _menuItem(String title, String subtitle, {bool isSpecial = false, VoidCallback? onTap}) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      decoration: BoxDecoration(
+        color: Colors.white, borderRadius: BorderRadius.circular(12),
+        border: isSpecial ? Border.all(color: const Color(0xFFFFD700), width: 1.5) : null,
+        boxShadow: [BoxShadow(color: Colors.black12, blurRadius: 4)],
+      ),
+      child: ListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        title: Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.black87)),
+        subtitle: Text(subtitle, style: const TextStyle(fontSize: 12, color: Colors.black54)),
+        trailing: const Icon(Icons.arrow_back_ios, size: 16, color: Colors.black38),
+        onTap: onTap ?? () { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('قيد التطوير'))); },
+      ),
+    );
+  }
+}
+// ==========================================
+// شاشة المشتركين والباقات
+// ==========================================
+class SubscribersScreen extends StatefulWidget {
+  const SubscribersScreen({super.key});
+  @override
+  State<SubscribersScreen> createState() => _SubscribersScreenState();
+}
+
+class _SubscribersScreenState extends State<SubscribersScreen> with SingleTickerProviderStateMixin {
+  late TabController _tabController;
+
+  List<Map<String, String>> users = [];
+  List<Map<String, String>> profiles = [];
+  List<Map<String, String>> activeUsers = [];
+  bool loading = true;
+  bool isProcessing = false;
+  String processMessage = '';
+
+  String searchQuery = '';
+  String searchField = 'name';
+  String currentFilter = 'all';
+  Set<String> selectedUserIds = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _tabController = TabController(length: 2, vsync: this);
+    _tabController.addListener(() {
+      if (_tabController.indexIsChanging) setState(() {});
+    });
+    fetchData();
+  }
+
+  @override
+  void dispose() {
+    _tabController.dispose();
+    super.dispose();
+  }
+
+  Future<void> fetchData() async {
+    setState(() => loading = true);
+    List<Map<String, String>> u = [];
+    List<Map<String, String>> p = [];
+    List<Map<String, String>> a = [];
+
+    try { u = await MtApi.instance.getUsers(); } catch (e) { print('Users error: $e'); }
+    try { p = await MtApi.instance.getProfiles(); } catch (e) { print('Profiles error: $e'); }
+    try { a = await MtApi.instance.getActiveUsers(); } catch (e) { print('Active error: $e'); }
+
+    if (mounted) {
+      setState(() {
+        users = u.where((user) {
+          final name = (user['name'] ?? '').toLowerCase();
+          return !name.contains('trial') && !name.contains('default');
+        }).toList();
+        profiles = {for (var x in p) x['name']: x}.values.toList();
+        activeUsers = a;
+        loading = false;
+      });
+    }
+  }
+
+  int get totalCount => users.length;
+  int get expiredCount => users.where((u) => u['disabled'] == 'true' && (u['comment'] ?? '').contains('exp=')).length;
+  int get usedCount => users.where((u) {
+        final bIn = int.tryParse(u['bytes-in'] ?? '0') ?? 0;
+        final bOut = int.tryParse(u['bytes-out'] ?? '0') ?? 0;
+        return bIn > 0 || bOut > 0;
+      }).length;
+  int get disabledCount => users.where((u) => u['disabled'] == 'true').length;
+  int get openCount => users.where((u) => (u['limit-uptime'] == '0s' || u['limit-uptime'] == '')).length;
+
+  List<Map<String, String>> get filteredUsers {
+    return users.where((u) {
+      final name = (u['name'] ?? '').trim().toLowerCase();
+      final profile = (u['profile'] ?? '').trim().toLowerCase();
+      final comment = (u['comment'] ?? '').trim().toLowerCase();
+      final query = searchQuery.trim().toLowerCase();
+
+      bool matchesSearch = false;
+      if (query.isEmpty) matchesSearch = true;
+      else {
+        if (searchField == 'name') matchesSearch = name.contains(query);
+        else if (searchField == 'profile') matchesSearch = profile.contains(query);
+        else if (searchField == 'comment') matchesSearch = comment.contains(query);
+        else matchesSearch = name.contains(query) || profile.contains(query) || comment.contains(query);
+      }
+      if (!matchesSearch) return false;
+
+      final isDisabled = u['disabled'] == 'true';
+      final isOnline = activeUsers.any((a) => (a['user'] ?? '').trim().toLowerCase() == name);
+      final hasExpired = (u['comment'] ?? '').contains('exp=');
+      final bIn = int.tryParse(u['bytes-in'] ?? '0') ?? 0;
+      final bOut = int.tryParse(u['bytes-out'] ?? '0') ?? 0;
+      final hasUsage = isOnline || bIn > 0 || bOut > 0;
+      final isOpen = (u['limit-uptime'] == '0s' || u['limit-uptime'] == '');
+
+      if (currentFilter == 'active') return isOnline;
+      if (currentFilter == 'expired') return isDisabled && hasExpired;
+      if (currentFilter == 'disabled') return isDisabled;
+      if (currentFilter == 'used') return hasUsage;
+      if (currentFilter == 'unused') return !hasUsage;
+      if (currentFilter == 'open') return isOpen;
+
+      return true;
+    }).toList();
+  }
+
+  Future<void> executeAction(String action, List<String> ids) async {
+    if (ids.isEmpty) return;
+
+    setState(() {
+      isProcessing = true;
+      processMessage = 'جاري تنفيذ العملية...';
+    });
+
+    int completed = 0;
+    int failed = 0;
+    int total = ids.length;
+
+    for (var id in ids) {
+      try {
+        if (action == 'delete') await MtApi.instance.deleteUser(id);
+        if (action == 'reset') await MtApi.instance.resetUserCounters(id);
+        if (action == 'disable') await MtApi.instance.setUserDisabled(id, true);
+        completed++;
+      } catch (e) {
+        failed++;
+        print('Failed to $action user $id: $e');
+      }
+
+      if (mounted) {
+        setState(() {
+          processMessage = 'تمت $completed من $total...';
+        });
+      }
+
+      await Future.delayed(const Duration(milliseconds: 100));
+    }
+
+    if (mounted) {
+      setState(() => isProcessing = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('النتيجة: تم $completed، فشل $failed'),
+          backgroundColor: failed > 0 ? Colors.orange : Colors.green,
+        ),
       );
+      selectedUserIds.clear();
+      await fetchData();
     }
+  }
 
-    final session = RouterOsApiSession(cfg);
+  void _showPackageDialog([Map<String, String>? profile]) {
+    final isEdit = profile != null;
+    final nameCtrl = TextEditingController(text: isEdit ? profile['name'] : '');
+    final rateCtrl = TextEditingController(text: isEdit ? profile['rate-limit'] : '5M/10M');
+    final usersCtrl = TextEditingController(text: isEdit ? profile['shared-users'] : '1');
+
+    showDialog(
+      context: context,
+      builder: (context) {
+        return Directionality(
+          textDirection: TextDirection.rtl,
+          child: AlertDialog(
+            backgroundColor: Colors.white,
+            title: Text(isEdit ? 'تعديل الباقة' : 'إضافة باقة جديدة', style: const TextStyle(color: Colors.black87)),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'اسم الباقة', labelStyle: TextStyle(color: Colors.black54)), style: const TextStyle(color: Colors.black87)),
+                TextField(controller: rateCtrl, decoration: const InputDecoration(labelText: 'السرعة (رفع/تنزيل)', labelStyle: TextStyle(color: Colors.black54)), style: const TextStyle(color: Colors.black87), textDirection: TextDirection.ltr),
+                TextField(controller: usersCtrl, decoration: const InputDecoration(labelText: 'عدد الأجهزة', labelStyle: TextStyle(color: Colors.black54)), style: const TextStyle(color: Colors.black87), keyboardType: TextInputType.number),
+              ],
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء', style: TextStyle(color: Colors.grey))),
+              ElevatedButton(
+                onPressed: () async {
+                  final name = nameCtrl.text.trim();
+                  if (name.isEmpty) return;
+                  Navigator.pop(context);
+                  setState(() => loading = true);
+                  try {
+                    if (isEdit) await MtApi.instance.updateProfile(profile['.id']!, name, rateCtrl.text.trim(), usersCtrl.text.trim());
+                    else await MtApi.instance.addProfile(name, rateCtrl.text.trim(), usersCtrl.text.trim());
+                    fetchData();
+                  } catch (e) {
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('خطأ: $e')));
+                      setState(() => loading = false);
+                    }
+                  }
+                },
+                child: const Text('حفظ'),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  void _showEditUserDialog(Map<String, String> user) {
+    final profileCtrl = TextEditingController(text: user['profile']);
+    final passwordCtrl = TextEditingController(text: user['password']);
+    final commentCtrl = TextEditingController(text: user['comment']);
+
+    showDialog(
+      context: context,
+      builder: (context) {
+        return Directionality(
+          textDirection: TextDirection.rtl,
+          child: AlertDialog(
+            backgroundColor: Colors.white,
+            title: Text('تعديل: ${user['name']}', style: const TextStyle(color: Colors.black87)),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  DropdownButtonFormField<String>(
+                    value: profiles.any((p) => p['name'] == profileCtrl.text) ? profileCtrl.text : null,
+                    decoration: const InputDecoration(labelText: 'الباقة', labelStyle: TextStyle(color: Colors.black54)),
+                    dropdownColor: Colors.white,
+                    items: profiles.map((p) => DropdownMenuItem(value: p['name'], child: Text(p['name'] ?? '', style: const TextStyle(color: Colors.black87)))).toList(),
+                    onChanged: (val) => profileCtrl.text = val ?? '',
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(controller: passwordCtrl, decoration: const InputDecoration(labelText: 'كلمة السر', labelStyle: TextStyle(color: Colors.black54)), style: const TextStyle(color: Colors.black87)),
+                  const SizedBox(height: 10),
+                  TextField(controller: commentCtrl, decoration: const InputDecoration(labelText: 'الملاحظات', labelStyle: TextStyle(color: Colors.black54)), style: const TextStyle(color: Colors.black87)),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء', style: TextStyle(color: Colors.grey))),
+              ElevatedButton(
+                onPressed: () async {
+                  Navigator.pop(context);
+                  setState(() => loading = true);
+                  try {
+                    await MtApi.instance.updateUser(user['.id']!, profileCtrl.text, passwordCtrl.text, commentCtrl.text);
+                    fetchData();
+                  } catch (e) {
+                    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('خطأ: $e')));
+                    setState(() => loading = false);
+                  }
+                },
+                child: const Text('حفظ'),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final filtered = filteredUsers;
+
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Scaffold(
+        backgroundColor: const Color(0xFFF5F5F0),
+        appBar: AppBar(
+          title: const Text('المشتركين والباقات', style: TextStyle(color: Colors.white)),
+          backgroundColor: const Color(0xFF6A4C93),
+          iconTheme: const IconThemeData(color: Colors.white),
+          bottom: TabBar(
+            controller: _tabController,
+            indicatorColor: Colors.white,
+            labelColor: Colors.white,
+            unselectedLabelColor: Colors.white70,
+            tabs: const [
+              Tab(text: 'المشتركين (الكروت)'),
+              Tab(text: 'الباقات (البروفايلات)'),
+            ],
+          ),
+        ),
+        floatingActionButton: _tabController.index == 1
+            ? FloatingActionButton(
+                backgroundColor: const Color(0xFF2e9e5b),
+                onPressed: () => _showPackageDialog(),
+                child: const Icon(Icons.add, color: Colors.white),
+              )
+            : null,
+        bottomNavigationBar: selectedUserIds.isNotEmpty && !isProcessing
+            ? BottomAppBar(
+                color: Colors.white,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceAround,
+                  children: [
+                    Text('تم تحديد ${selectedUserIds.length}', style: const TextStyle(color: Colors.black87, fontWeight: FontWeight.bold)),
+                    IconButton(
+                      icon: const Icon(Icons.delete, color: Colors.red),
+                      onPressed: () => executeAction('delete', selectedUserIds.toList()),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.refresh, color: Colors.green),
+                      onPressed: () => executeAction('reset', selectedUserIds.toList()),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.block, color: Colors.orange),
+                      onPressed: () => executeAction('disable', selectedUserIds.toList()),
+                    ),
+                  ],
+                ),
+              )
+            : null,
+        body: isProcessing
+            ? Center(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const CircularProgressIndicator(),
+                    const SizedBox(height: 20),
+                    Text(processMessage, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                  ],
+                ),
+              )
+            : TabBarView(
+                controller: _tabController,
+                children: [
+                  // ===== تاب المشتركين =====
+                  Column(
+                    children: [
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        padding: const EdgeInsets.all(8),
+                        child: Row(
+                          children: [
+                            _buildStatBox('الكل', totalCount, Colors.grey, 'all'),
+                            const SizedBox(width: 8),
+                            _buildStatBox('منتهي', expiredCount, Colors.redAccent, 'expired'),
+                            const SizedBox(width: 8),
+                            _buildStatBox('مستخدم', usedCount, Colors.teal, 'used'),
+                            const SizedBox(width: 8),
+                            _buildStatBox('معطل', disabledCount, Colors.blueGrey, 'disabled'),
+                            const SizedBox(width: 8),
+                            _buildStatBox('مفتوح', openCount, Colors.orange, 'open'),
+                          ],
+                        ),
+                      ),
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        child: Row(
+                          children: [
+                            _filterChip('الكل', 'all'),
+                            _filterChip('متصل الآن', 'active'),
+                            _filterChip('غير مستخدم', 'unused'),
+                          ],
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.all(8.0),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                style: const TextStyle(color: Colors.black87),
+                                decoration: InputDecoration(
+                                  hintText: 'بحث...',
+                                  prefixIcon: const Icon(Icons.search, color: Colors.black54),
+                                  filled: true,
+                                  fillColor: Colors.white,
+                                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                                ),
+                                onChanged: (val) => setState(() => searchQuery = val),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8),
+                              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10)),
+                              child: DropdownButton<String>(
+                                value: searchField,
+                                underline: const SizedBox(),
+                                dropdownColor: Colors.white,
+                                icon: const Icon(Icons.filter_list, color: Colors.black54),
+                                items: const [
+                                  DropdownMenuItem(value: 'name', child: Text('بالاسم', style: TextStyle(color: Colors.black87))),
+                                  DropdownMenuItem(value: 'profile', child: Text('بالباقة', style: TextStyle(color: Colors.black87))),
+                                  DropdownMenuItem(value: 'comment', child: Text('بالملاحظات', style: TextStyle(color: Colors.black87))),
+                                  DropdownMenuItem(value: 'all', child: Text('الكل', style: TextStyle(color: Colors.black87))),
+                                ],
+                                onChanged: (val) => setState(() => searchField = val ?? 'name'),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 8.0),
+                        child: CheckboxListTile(
+                          title: const Text('تحديد الكل (الظاهر فقط)', style: TextStyle(color: Colors.black87)),
+                          value: filtered.isNotEmpty && selectedUserIds.containsAll(filtered.map((u) => u['.id'])),
+                          onChanged: (val) {
+                            if (val == true) {
+                              setState(() {
+                                selectedUserIds.addAll(filtered.map((u) => u['.id']!).toList());
+                              });
+                            } else {
+                              setState(() {
+                                selectedUserIds.clear();
+                              });
+                            }
+                          },
+                          controlAffinity: ListTileControlAffinity.leading,
+                          dense: true,
+                        ),
+                      ),
+                      Expanded(
+                        child: loading
+                            ? const Center(child: CircularProgressIndicator())
+                            : filtered.isEmpty
+                                ? const Center(child: Text('لا يوجد مشتركين مطابقين للبحث'))
+                                : ListView.builder(
+                                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                                    itemCount: filtered.length,
+                                    itemBuilder: (context, index) {
+                                      final user = filtered[index];
+                                      final isSelected = selectedUserIds.contains(user['.id']);
+                                      final isDisabled = user['disabled'] == 'true';
+
+                                      final name = (user['name'] ?? '').trim().toLowerCase();
+                                      final isOnline = activeUsers.any((a) {
+                                        final activeName = (a['user'] ?? '').trim().toLowerCase();
+                                        return activeName == name;
+                                      });
+
+                                      final bytesIn = int.tryParse(user['bytes-in'] ?? '0') ?? 0;
+                                      final bytesOut = int.tryParse(user['bytes-out'] ?? '0') ?? 0;
+                                      final totalBytes = bytesIn + bytesOut;
+
+                                      final limitBytes = int.tryParse(user['limit-bytes-total'] ?? '0') ?? 0;
+                                      final remainingBytes = limitBytes > totalBytes ? limitBytes - totalBytes : 0;
+
+                                      String formatMB(int bytes) => '${(bytes / 1048576).toStringAsFixed(1)} ميجا';
+
+                                      final comment = user['comment'] ?? '';
+                                      final expIndex = comment.indexOf('exp=');
+                                      String expTime = 'غير محدد';
+                                      if (expIndex >= 0) {
+                                        final endIdx = comment.indexOf(' |', expIndex);
+                                        expTime = comment.substring(expIndex + 4, endIdx > 0 ? endIdx : comment.length);
+                                      }
+
+                                      return Card(
+                                        color: Colors.white,
+                                        margin: const EdgeInsets.only(bottom: 8),
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(10),
+                                          side: BorderSide(
+                                            color: isSelected ? const Color(0xFF6A4C93) : Colors.transparent,
+                                            width: 2,
+                                          ),
+                                        ),
+                                        child: Padding(
+                                          padding: const EdgeInsets.all(12),
+                                          child: Column(
+                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            children: [
+                                              Row(
+                                                children: [
+                                                  Checkbox(
+                                                    value: isSelected,
+                                                    onChanged: (val) {
+                                                      setState(() {
+                                                        if (val == true) selectedUserIds.add(user['.id']!);
+                                                        else selectedUserIds.remove(user['.id']);
+                                                      });
+                                                    },
+                                                  ),
+                                                  Text(user['name'] ?? 'بدون اسم', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.black87)),
+                                                  const Spacer(),
+                                                  Container(
+                                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                                    decoration: BoxDecoration(
+                                                      color: isDisabled ? Colors.grey : (isOnline ? Colors.green : Colors.blue),
+                                                      borderRadius: BorderRadius.circular(20),
+                                                    ),
+                                                    child: Text(
+                                                      isDisabled ? 'معطل' : (isOnline ? 'متصل' : 'يعمل'),
+                                                      style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                              const Divider(),
+                                              Row(
+                                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                                children: [
+                                                  Text('الباقة: ${user['profile']}', style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.black87)),
+                                                  const Icon(Icons.vpn_key, color: Colors.orange, size: 18),
+                                                ],
+                                              ),
+                                              const SizedBox(height: 8),
+                                              Row(
+                                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                                children: [
+                                                  Text('المتبقي: ${limitBytes > 0 ? formatMB(remainingBytes) : 'مفتوح'}', style: const TextStyle(color: Colors.blue)),
+                                                  Text('المستهلك: ${formatMB(totalBytes)}', style: const TextStyle(color: Colors.blueGrey)),
+                                                ],
+                                              ),
+                                              const SizedBox(height: 4),
+                                              Row(
+                                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                                children: [
+                                                  Text('الصلاحية: ${user['limit-uptime'] ?? 'مفتوح'}', style: const TextStyle(color: Colors.green, fontSize: 12)),
+                                                  Text('الانتهاء: $expTime', style: const TextStyle(color: Colors.red, fontSize: 12)),
+                                                ],
+                                              ),
+                                              Row(
+                                                mainAxisAlignment: MainAxisAlignment.end,
+                                                children: [
+                                                  IconButton(
+                                                    icon: const Icon(Icons.edit, color: Colors.blue, size: 20),
+                                                    onPressed: () => _showEditUserDialog(user),
+                                                  ),
+                                                  IconButton(
+                                                    icon: const Icon(Icons.refresh, color: Colors.green, size: 20),
+                                                    onPressed: () => executeAction('reset', [user['.id']!]),
+                                                  ),
+                                                  IconButton(
+                                                    icon: const Icon(Icons.delete, color: Colors.red, size: 20),
+                                                    onPressed: () => executeAction('delete', [user['.id']!]),
+                                                  ),
+                                                ],
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                  ),
+                      ),
+                    ],
+                  ),
+
+                  // ===== تاب الباقات =====
+                  Column(
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.all(8.0),
+                        child: TextField(
+                          style: const TextStyle(color: Colors.black87),
+                          decoration: InputDecoration(
+                            hintText: 'بحث في الباقات...',
+                            prefixIcon: const Icon(Icons.search, color: Colors.black54),
+                            filled: true,
+                            fillColor: Colors.white,
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                          onChanged: (val) => setState(() => searchQuery = val),
+                        ),
+                      ),
+                      Expanded(
+                        child: loading
+                            ? const Center(child: CircularProgressIndicator())
+                            : profiles.isEmpty
+                                ? const Center(child: Text('لا توجد باقات'))
+                                : ListView.builder(
+                                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                                    itemCount: profiles.length,
+                                    itemBuilder: (context, index) {
+                                      final profile = profiles[index];
+                                      return Card(
+                                        color: Colors.white,
+                                        margin: const EdgeInsets.only(bottom: 8),
+                                        child: Padding(
+                                          padding: const EdgeInsets.all(12),
+                                          child: Column(
+                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            children: [
+                                              Row(
+                                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                                children: [
+                                                  Text(profile['name'] ?? 'بدون اسم', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.black87)),
+                                                  ElevatedButton(
+                                                    onPressed: () => _showPackageDialog(profile),
+                                                    style: ElevatedButton.styleFrom(
+                                                      backgroundColor: const Color(0xFFD1A3FF),
+                                                      foregroundColor: Colors.black,
+                                                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                                                      minimumSize: const Size(0, 30),
+                                                    ),
+                                                    child: const Text('تعديل'),
+                                                  ),
+                                                ],
+                                              ),
+                                              const SizedBox(height: 8),
+                                              Row(
+                                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                                children: [
+                                                  Text('السرعة: ${profile['rate-limit'] ?? 'مفتوح'}', style: const TextStyle(color: Colors.black54)),
+                                                  Text('المتشاركون: ${profile['shared-users'] ?? '1'}', style: const TextStyle(color: Colors.black54)),
+                                                ],
+                                              ),
+                                              const SizedBox(height: 4),
+                                              const Text('نظام الصلاحية: مفعل', style: const TextStyle(color: Colors.green, fontSize: 12)),
+                                            ],
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                  ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+      ),
+    );
+  }
+
+  Widget _buildStatBox(String title, int count, Color color, String filterValue) {
+    final isSelected = currentFilter == filterValue;
+    return InkWell(
+      onTap: () {
+        setState(() {
+          currentFilter = filterValue;
+        });
+      },
+      child: Container(
+        width: 90,
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        decoration: BoxDecoration(
+          color: isSelected ? color.withOpacity(0.2) : Colors.white,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: isSelected ? color : Colors.grey.shade300, width: 2),
+        ),
+        child: Column(
+          children: [
+            Text(title, style: TextStyle(fontSize: 12, color: Colors.grey.shade700)),
+            const SizedBox(height: 4),
+            Text('$count', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: color)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _filterChip(String label, String value) {
+    final isSelected = currentFilter == value;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      child: FilterChip(
+        label: Text(label),
+        selected: isSelected,
+        onSelected: (val) => setState(() => currentFilter = value),
+        backgroundColor: Colors.white,
+        selectedColor: const Color(0xFF6A4C93),
+        labelStyle: TextStyle(color: isSelected ? Colors.white : Colors.black54),
+      ),
+    );
+  }
+}
+
+// ==========================================
+// شاشة إنشاء كروت جماعي (سريعة - تزامن)
+// ==========================================
+class BulkCreateScreen extends StatefulWidget {
+  const BulkCreateScreen({super.key});
+  @override
+  State<BulkCreateScreen> createState() => _BulkCreateScreenState();
+}
+
+class _BulkCreateScreenState extends State<BulkCreateScreen> {
+  final countCtrl = TextEditingController(text: '100');
+  final codeLenCtrl = TextEditingController(text: '8');
+  final passLenCtrl = TextEditingController(text: '6');
+  final durationCtrl = TextEditingController(text: '5');
+  final sizeCtrl = TextEditingController(text: '2');
+  final batchCtrl = TextEditingController(text: '1');
+
+  String profile = '';
+  String durationUnit = 'h';
+  String sizeUnit = 'G';
+  String passwordMode = 'same';
+
+  List<Map<String, String>> profiles = [];
+  bool loading = true;
+  bool generating = false;
+  String status = '';
+  int completed = 0;
+  int failed = 0;
+  int total = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadProfiles();
+  }
+
+  Future<void> _loadProfiles() async {
     try {
-      await session.connect();
-      final idRes = await session.send(['/system/identity/print']);
-      final resRes = await session.send(['/system/resource/print']);
-      final profRes = await session.send(['/ip/hotspot/user/profile/print']);
-      return RouterTestResult(
-        identity: idRes.rows.isNotEmpty
-            ? (idRes.rows.first['name'] ?? 'MikroTik')
-            : 'MikroTik',
-        version: resRes.rows.isNotEmpty
-            ? (resRes.rows.first['version'] ?? 'RouterOS')
-            : 'RouterOS',
-        boardName: resRes.rows.isNotEmpty
-            ? (resRes.rows.first['board-name'] ?? 'RouterBOARD')
-            : 'RouterBOARD',
-        uptime:
-            resRes.rows.isNotEmpty ? (resRes.rows.first['uptime'] ?? '') : '',
-        profiles: profRes.rows
-            .map((p) => MikroTikProfileInfo(
-                  name: p['name'] ?? 'default',
-                  rateLimit: p['rate-limit'] ?? '',
-                  sharedUsers: p['shared-users'] ?? '1',
-                  sessionTimeout: p['session-timeout'] ?? '',
-                ))
-            .toList(),
-      );
-    } finally {
-      session.close();
-    }
-  }
-
-  static Future<List<Voucher>> fetchUsers(MikroTikConfig cfg) async {
-    if (cfg.protocol == MikroTikProtocol.restHttp ||
-        cfg.protocol == MikroTikProtocol.restHttps) {
-      final rows =
-          await _restRequest(cfg, 'GET', '/ip/hotspot/user') as List? ?? [];
-      return _mapUsers(rows
-          .map((e) => Map<String, String>.from(
-              (e as Map).map((k, v) => MapEntry(k.toString(), '$v'))))
-          .toList());
-    }
-
-    final session = RouterOsApiSession(cfg);
-    try {
-      await session.connect();
-      final res = await session.send(['/ip/hotspot/user/print']);
-      return _mapUsers(res.rows);
-    } finally {
-      session.close();
-    }
-  }
-
-  static List<Voucher> _mapUsers(List<Map<String, String>> rows) {
-    final now = DateTime.now().millisecondsSinceEpoch;
-    var i = 0;
-    return rows
-        .where((u) => (u['name'] ?? '').isNotEmpty && u['name'] != 'default-trial')
-        .map((u) => Voucher(
-              id: 'mt-$now-${i++}',
-              username: u['name'] ?? '',
-              password: u['password'] ?? '',
-              profile: u['profile'] ?? 'default',
-              timeLimit: u['limit-uptime'] ?? '',
-              dataLimit:
-                  VoucherToolbox.formatBytesToLimit(u['limit-bytes-total']),
-              speedLimit: '',
-              price: '',
-              comment: u['comment'] ?? 'router',
-              server: u['server'] ?? 'all',
-              synced: true,
-            ))
-        .toList();
-  }
-
-  static Future<SyncResult> syncVouchers(
-    MikroTikConfig cfg,
-    List<Voucher> vouchers, {
-    bool skipExisting = true,
-  }) async {
-    final result = SyncResult(total: vouchers.length);
-    if (vouchers.isEmpty) return result;
-
-    if (cfg.protocol == MikroTikProtocol.restHttp ||
-        cfg.protocol == MikroTikProtocol.restHttps) {
-      final existing = <String>{};
-      if (skipExisting) {
-        try {
-          final rows = await _restRequest(
-                  cfg, 'GET', '/ip/hotspot/user?.proplist=name') as List? ??
-              [];
-          for (final r in rows) {
-            final name = (r as Map)['name']?.toString();
-            if (name != null) existing.add(name);
-          }
-        } catch (_) {}
+      final p = await MtApi.instance.getProfiles();
+      if (mounted) {
+        setState(() {
+          profiles = p;
+          if (p.isNotEmpty) profile = p.first['name'] ?? '';
+          loading = false;
+        });
       }
-      for (final v in vouchers) {
-        if (skipExisting && existing.contains(v.username)) {
-          result.skipped++;
-          continue;
-        }
-        final body = <String, dynamic>{
-          'name': v.username,
-          'password': v.password,
-          'profile': v.profile,
+    } catch (e) {
+      if (mounted) setState(() { loading = false; status = 'فشل تحميل الباقات: $e'; });
+    }
+  }
+
+  Future<void> _create() async {
+    if (generating) return;
+    if (profile.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('اختر باقة')));
+      return;
+    }
+
+    final count = int.tryParse(countCtrl.text.trim()) ?? 0;
+    if (count < 1 || count > 10000) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('العدد يجب أن يكون بين 1 و 10000')));
+      return;
+    }
+
+    final codeLen = int.tryParse(codeLenCtrl.text.trim()) ?? 8;
+    final passLen = int.tryParse(passLenCtrl.text.trim()) ?? 6;
+    final durVal = int.tryParse(durationCtrl.text.trim()) ?? 0;
+    final sizeVal = int.tryParse(sizeCtrl.text.trim()) ?? 0;
+
+    setState(() {
+      generating = true;
+      status = 'جاري تجهيز الأكواد...';
+      completed = 0;
+      failed = 0;
+      total = count;
+    });
+
+    try {
+      await MtApi.instance.refreshKnownCodes();
+      final codes = MtApi.instance.generateUniqueCodes(count, codeLen);
+
+      final sizeBytes = sizeUnit == 'G' ? sizeVal * 1073741824 : sizeVal * 1048576;
+      final uptimeStr = '${durVal}${durationUnit}';
+      final emailStr = '$uptimeStr.${sizeVal}${sizeUnit}@nobind.vst';
+      final commentBase = 'B:${batchCtrl.text}';
+
+      final vouchers = <Map<String, String>>[];
+      for (final code in codes) {
+        final pass = switch (passwordMode) {
+          'random' => MtApi.instance.generateUniqueCodes(1, passLen).first,
+          'empty' => '',
+          _ => code,
         };
-        if (v.server.isNotEmpty && v.server != 'all') body['server'] = v.server;
-        if (v.timeLimit.isNotEmpty && v.timeLimit != 'مفتوح') {
-          body['limit-uptime'] = v.timeLimit;
-        }
-        final bytes = VoucherToolbox.parseDataLimitToBytes(v.dataLimit);
-        if (bytes != null && bytes > 0) body['limit-bytes-total'] = bytes;
-        if (v.comment.isNotEmpty) body['comment'] = v.comment;
-        try {
-          await _restRequest(cfg, 'PUT', '/ip/hotspot/user', body);
-          result.added++;
-          v.synced = true;
-        } catch (e) {
-          if (e.toString().toLowerCase().contains('already')) {
-            result.skipped++;
-          } else {
-            result.failed++;
-            if (result.errors.length < 10) result.errors.add('${v.username}: $e');
-          }
-        }
+        vouchers.add({
+          'name': code,
+          'password': pass,
+          'profile': profile,
+          'email': emailStr,
+          'comment': commentBase,
+          'limit-uptime': uptimeStr,
+          if (sizeBytes > 0) 'limit-bytes-total': sizeBytes.toString(),
+        });
       }
-      return result;
+
+      setState(() => status = 'جاري الإرسال للراوتر (0/$count)...');
+      final created = await MtApi.instance.createVouchersBulk(
+        vouchers,
+        (c, t, f) {
+          if (mounted) {
+            setState(() {
+              completed = c;
+              failed = f;
+              status = 'جاري الإرسال ($c / $t)...';
+            });
+          }
+        },
+        batchSize: 50,
+      );
+
+      if (mounted) {
+        setState(() {
+          generating = false;
+          status = 'تم: نجح $created كرت، فشل ${count - created} كرت.';
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('تم إنشاء $created كرت من أصل $count'),
+            backgroundColor: created == count ? Colors.green : Colors.orange,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          generating = false;
+          status = 'خطأ: $e';
+        });
+      }
     }
+  }
 
-    final session = RouterOsApiSession(cfg);
+  @override
+  void dispose() {
+    countCtrl.dispose();
+    codeLenCtrl.dispose();
+    passLenCtrl.dispose();
+    durationCtrl.dispose();
+    sizeCtrl.dispose();
+    batchCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (loading) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Scaffold(
+        backgroundColor: const Color(0xFFF5F5F0),
+        appBar: AppBar(
+          title: const Text('إنشاء كروت جماعي', style: TextStyle(color: Colors.white)),
+          backgroundColor: const Color(0xFF6A4C93),
+          iconTheme: const IconThemeData(color: Colors.white),
+        ),
+        body: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            if (profiles.isEmpty)
+              const Text('لا توجد باقات. أضف باقة أولاً.', style: TextStyle(color: Colors.red))
+            else ...[
+              DropdownButtonFormField<String>(
+                value: profile.isEmpty ? null : profile,
+                decoration: const InputDecoration(labelText: 'الباقة', filled: true, fillColor: Colors.white),
+                items: profiles.map((p) => DropdownMenuItem(value: p['name'], child: Text(p['name'] ?? ''))).toList(),
+                onChanged: generating ? null : (v) => setState(() => profile = v ?? ''),
+              ),
+              const SizedBox(height: 10),
+              Row(children: [
+                Expanded(child: TextField(controller: countCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'عدد الكروت', filled: true, fillColor: Colors.white), enabled: !generating)),
+                const SizedBox(width: 8),
+                Expanded(child: TextField(controller: batchCtrl, decoration: const InputDecoration(labelText: 'رقم الطبعة', filled: true, fillColor: Colors.white), enabled: !generating)),
+              ]),
+              const SizedBox(height: 10),
+              Row(children: [
+                Expanded(child: TextField(controller: codeLenCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'طول الكود', filled: true, fillColor: Colors.white), enabled: !generating)),
+                const SizedBox(width: 8),
+                Expanded(child: TextField(controller: passLenCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'طول الباسورد', filled: true, fillColor: Colors.white), enabled: !generating)),
+              ]),
+              const SizedBox(height: 10),
+              Row(children: [
+                Expanded(child: TextField(controller: durationCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'المدة', filled: true, fillColor: Colors.white), enabled: !generating)),
+                const SizedBox(width: 8),
+                Expanded(child: DropdownButtonFormField<String>(
+                  value: durationUnit,
+                  decoration: const InputDecoration(labelText: 'الوحدة', filled: true, fillColor: Colors.white),
+                  items: const [DropdownMenuItem(value: 'h', child: Text('ساعة')), DropdownMenuItem(value: 'd', child: Text('يوم'))],
+                  onChanged: generating ? null : (v) => setState(() => durationUnit = v ?? 'h'),
+                )),
+              ]),
+              const SizedBox(height: 10),
+              Row(children: [
+                Expanded(child: TextField(controller: sizeCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'الحجم', filled: true, fillColor: Colors.white), enabled: !generating)),
+                const SizedBox(width: 8),
+                Expanded(child: DropdownButtonFormField<String>(
+                  value: sizeUnit,
+                  decoration: const InputDecoration(labelText: 'الوحدة', filled: true, fillColor: Colors.white),
+                  items: const [DropdownMenuItem(value: 'G', child: Text('جيجا')), DropdownMenuItem(value: 'M', child: Text('ميجا'))],
+                  onChanged: generating ? null : (v) => setState(() => sizeUnit = v ?? 'G'),
+                )),
+              ]),
+              const SizedBox(height: 10),
+              DropdownButtonFormField<String>(
+                value: passwordMode,
+                decoration: const InputDecoration(labelText: 'كلمة المرور', filled: true, fillColor: Colors.white),
+                items: const [
+                  DropdownMenuItem(value: 'same', child: Text('نفس الكود')),
+                  DropdownMenuItem(value: 'random', child: Text('عشوائية')),
+                  DropdownMenuItem(value: 'empty', child: Text('فارغة')),
+                ],
+                onChanged: generating ? null : (v) => setState(() => passwordMode = v ?? 'same'),
+              ),
+              const SizedBox(height: 20),
+              if (generating) ...[
+                LinearProgressIndicator(value: total > 0 ? completed / total : null),
+                const SizedBox(height: 10),
+                Center(child: Text(status, style: const TextStyle(fontWeight: FontWeight.bold))),
+              ] else ...[
+                ElevatedButton(
+                  onPressed: _create,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF2e9e5b),
+                    foregroundColor: Colors.white,
+                    minimumSize: const Size(double.infinity, 55),
+                  ),
+                  child: const Text('إنشاء الكروت', style: TextStyle(fontSize: 18)),
+                ),
+                if (status.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: Center(child: Text(status, style: const TextStyle(color: Colors.orange))),
+                  ),
+              ],
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ==========================================
+// شاشة الطباعة المتقدمة (السحب والإفلات + PDF بالصناديق)
+// ==========================================
+class AdvancedPrintScreen extends StatefulWidget {
+  const AdvancedPrintScreen({super.key});
+  @override
+  State<AdvancedPrintScreen> createState() => _AdvancedPrintScreenState();
+}
+
+class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
+  Offset namePos = const Offset(30, 30);
+  Offset codePos = const Offset(30, 90);
+  Offset passPos = const Offset(30, 130);
+  Offset timePos = const Offset(30, 170);
+  Offset dataPos = const Offset(30, 210);
+
+  String? backgroundPath;
+  bool isGenerating = false;
+
+  double previewWidth = 0;
+  double previewHeight = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Scaffold(
+        backgroundColor: const Color(0xFFF5F5F0),
+        appBar: AppBar(
+          title: const Text('الطباعة المتقدمة', style: TextStyle(color: Colors.white, fontSize: 22)),
+          backgroundColor: const Color(0xFF6A4C93),
+          iconTheme: const IconThemeData(color: Colors.white),
+        ),
+        body: Column(
+          children: [
+            Expanded(
+              child: Container(
+                margin: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  border: Border.all(color: Colors.grey.shade300),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Center(
+                  child: AspectRatio(
+                    aspectRatio: 1 / 1.414,
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        previewWidth = constraints.maxWidth;
+                        previewHeight = constraints.maxHeight;
+
+                        return Stack(
+                          clipBehavior: Clip.hardEdge,
+                          children: [
+                            Positioned.fill(
+                              child: backgroundPath == null
+                                  ? Center(
+                                      child: Text(
+                                        'خلفية القالب\n(اختر صورة)',
+                                        textAlign: TextAlign.center,
+                                        style: TextStyle(color: Colors.grey.shade400, fontSize: 24),
+                                      ),
+                                    )
+                                  : Image.file(File(backgroundPath!), fit: BoxFit.cover),
+                            ),
+                            _draggableItem('VISATIK NET', namePos, Colors.blue, (v) => setState(() => namePos = v), constraints),
+                            _draggableItem('Code: 12345', codePos, Colors.green, (v) => setState(() => codePos = v), constraints),
+                            _draggableItem('Pass: 67890', passPos, Colors.red, (v) => setState(() => passPos = v), constraints),
+                            _draggableItem('Time: 5H', timePos, Colors.orange, (v) => setState(() => timePos = v), constraints),
+                            _draggableItem('Data: 1GB', dataPos, Colors.purple, (v) => setState(() => dataPos = v), constraints),
+                          ],
+                        );
+                      },
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: ElevatedButton.icon(
+                      onPressed: _pickTemplateImage,
+                      icon: const Icon(Icons.image, color: Colors.white),
+                      label: const Text('الخلفية', style: TextStyle(color: Colors.white, fontSize: 17)),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.grey.shade700,
+                        padding: const EdgeInsets.symmetric(vertical: 15),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: ElevatedButton.icon(
+                      onPressed: isGenerating ? null : _printPdf,
+                      icon: isGenerating
+                          ? const SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                            )
+                          : const Icon(Icons.print, color: Colors.white),
+                      label: Text(
+                        isGenerating ? 'جاري...' : 'طباعة PDF',
+                        style: const TextStyle(color: Colors.white, fontSize: 17),
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF2E9E5B),
+                        padding: const EdgeInsets.symmetric(vertical: 15),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _draggableItem(
+    String text,
+    Offset position,
+    Color borderColor,
+    ValueChanged<Offset> onChanged,
+    BoxConstraints constraints,
+  ) {
+    return Positioned(
+      left: position.dx,
+      top: position.dy,
+      child: GestureDetector(
+        onPanUpdate: (details) {
+          final next = position + details.delta;
+          final maxX = constraints.maxWidth - 130;
+          final maxY = constraints.maxHeight - 45;
+          onChanged(
+            Offset(
+              next.dx.clamp(0.0, maxX < 0 ? 0 : maxX),
+              next.dy.clamp(0.0, maxY < 0 ? 0 : maxY),
+            ),
+          );
+        },
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          decoration: BoxDecoration(
+            color: Colors.white.withOpacity(0.85),
+            border: Border.all(color: borderColor, width: 1.5),
+            borderRadius: BorderRadius.circular(4),
+          ),
+          child: Text(
+            text,
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.black87),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _pickTemplateImage() async {
     try {
-      await session.connect();
-      final existing = <String>{};
-      if (skipExisting) {
-        final ex =
-            await session.send(['/ip/hotspot/user/print', '=.proplist=name']);
-        for (final r in ex.rows) {
-          final name = r['name'];
-          if (name != null) existing.add(name);
-        }
+      final picker = ImagePicker();
+      final image = await picker.pickImage(source: ImageSource.gallery, maxWidth: 2000);
+      if (image == null) return;
+      setState(() {
+        backgroundPath = image.path;
+      });
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم تغيير خلفية القالب')));
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('خطأ في اختيار الصورة: $e')));
+    }
+  }
+
+  // تحويل اللون من Flutter إلى PdfColor
+  PdfColor _toPdfColor(Color c) {
+    return PdfColor(
+      c.red / 255.0,
+      c.green / 255.0,
+      c.blue / 255.0,
+    );
+  }
+
+  // بناء صندوق PDF بنفس شكل المعاينة (حد ملون + خلفية بيضاء شفافة)
+  pw.Widget _pdfBox(String text, Color borderColor, double fontSize) {
+    return pw.Container(
+      padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: pw.BoxDecoration(
+        color: PdfColors.white,
+        border: pw.Border.all(color: _toPdfColor(borderColor), width: 1.5),
+        borderRadius: pw.BorderRadius.circular(4),
+      ),
+      child: pw.Text(
+        text,
+        style: pw.TextStyle(
+          fontSize: fontSize,
+          fontWeight: pw.FontWeight.bold,
+          color: PdfColors.black,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _printPdf() async {
+    setState(() => isGenerating = true);
+
+    try {
+      final pdf = pw.Document();
+      pw.MemoryImage? backgroundImage;
+
+      if (backgroundPath != null) {
+        final bytes = await File(backgroundPath!).readAsBytes();
+        backgroundImage = pw.MemoryImage(bytes);
       }
 
-      for (final v in vouchers) {
-        if (skipExisting && existing.contains(v.username)) {
-          result.skipped++;
-          continue;
-        }
-        final words = <String>[
-          '/ip/hotspot/user/add',
-          '=name=${v.username}',
-          '=password=${v.password}',
-          '=profile=${v.profile}',
-        ];
-        if (v.server.isNotEmpty && v.server != 'all') {
-          words.add('=server=${v.server}');
-        }
-        if (v.timeLimit.isNotEmpty && v.timeLimit != 'مفتوح') {
-          words.add('=limit-uptime=${v.timeLimit}');
-        }
-        final bytes = VoucherToolbox.parseDataLimitToBytes(v.dataLimit);
-        if (bytes != null && bytes > 0) {
-          words.add('=limit-bytes-total=$bytes');
-        }
-        if (v.comment.isNotEmpty) {
-          words.add('=comment=${v.comment}');
-        }
-        try {
-          await session.send(words);
-          result.added++;
-          v.synced = true;
-        } catch (e) {
-          if (e.toString().toLowerCase().contains('already')) {
-            result.skipped++;
-          } else {
-            result.failed++;
-            if (result.errors.length < 10) result.errors.add('${v.username}: $e');
-          }
-        }
-      }
-      return result;
+      // أبعاد A4 بالبوينت
+      const double pdfWidth = 595.28;
+      const double pdfHeight = 841.89;
+
+      // تحويل الإحداثيات من الشاشة إلى PDF (نسبة مئوية)
+      double calcX(double screenX) => previewWidth > 0 ? (screenX / previewWidth) * pdfWidth : screenX;
+      double calcY(double screenY) => previewHeight > 0 ? (screenY / previewHeight) * pdfHeight : screenY;
+
+      pdf.addPage(
+        pw.Page(
+          pageFormat: PdfPageFormat.a4,
+          margin: pw.EdgeInsets.zero,
+          build: (context) {
+            return pw.Stack(
+              children: [
+                if (backgroundImage != null)
+                  pw.Positioned.fill(
+                    child: pw.Image(backgroundImage, fit: pw.BoxFit.cover),
+                  ),
+                pw.Positioned(
+                  left: calcX(namePos.dx),
+                  top: calcY(namePos.dy),
+                  child: _pdfBox('VISATIK NET', Colors.blue, 18),
+                ),
+                pw.Positioned(
+                  left: calcX(codePos.dx),
+                  top: calcY(codePos.dy),
+                  child: _pdfBox('Code: 12345', Colors.green, 16),
+                ),
+                pw.Positioned(
+                  left: calcX(passPos.dx),
+                  top: calcY(passPos.dy),
+                  child: _pdfBox('Pass: 67890', Colors.red, 16),
+                ),
+                pw.Positioned(
+                  left: calcX(timePos.dx),
+                  top: calcY(timePos.dy),
+                  child: _pdfBox('Time: 5H', Colors.orange, 14),
+                ),
+                pw.Positioned(
+                  left: calcX(dataPos.dx),
+                  top: calcY(dataPos.dy),
+                  child: _pdfBox('Data: 1GB', Colors.purple, 14),
+                ),
+              ],
+            );
+          },
+        ),
+      );
+
+      await Printing.layoutPdf(onLayout: (format) async => pdf.save());
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('خطأ في الطباعة: $e')));
     } finally {
-      session.close();
+      if (mounted) {
+        setState(() => isGenerating = false);
+      }
     }
   }
 }
