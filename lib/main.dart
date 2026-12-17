@@ -1476,4 +1476,163 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
                   ),
                 ),
                 pw.Positioned(
-                 
+                 left: dataX * pdfW, top: dataY * pdfH,
+                  child: pw.Container(
+                    padding: const pw.EdgeInsets.all(4),
+                    decoration: pw.BoxDecoration(border: pw.Border.all(width: 1, color: PdfColors.purple)),
+                    child: pw.Text('Size: ${sizeVal}${sizeUnit}', style: const pw.TextStyle(fontSize: 14)),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      }
+
+      final bytes = await pdf.save();
+      await Printing.layoutPdf(onLayout: (_) async => bytes);
+      setState(() { generating = false; status = 'تم إنشاء $count كرت'; });
+    } catch (e) {
+      setState(() { generating = false; status = 'خطأ: $e'; });
+    }
+  }
+
+  @override
+  void dispose() {
+    networkCtrl.dispose();
+    countCtrl.dispose();
+    codeLenCtrl.dispose();
+    durationCtrl.dispose();
+    sizeCtrl.dispose();
+    batchCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (loading) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Scaffold(
+        backgroundColor: const Color(0xFFF5F5F0),
+        appBar: AppBar(
+          title: const Text('الطباعة المتقدمة', style: TextStyle(color: Colors.white)),
+          backgroundColor: const Color(0xFF6A4C93),
+          iconTheme: const IconThemeData(color: Colors.white),
+        ),
+        body: ListView(
+          padding: const EdgeInsets.all(12),
+          children: [
+            Container(
+              height: 250,
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Colors.grey.shade300),
+              ),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  previewW = constraints.maxWidth;
+                  previewH = constraints.maxHeight;
+                  return Stack(
+                    children: [
+                      Positioned.fill(
+                        child: backgroundPath == null
+                            ? Container(color: Colors.white)
+                            : Image.file(File(backgroundPath!), fit: BoxFit.cover),
+                      ),
+                      _draggable(networkCtrl.text, nameX, nameY, Colors.blue, (x, y) => setState(() { nameX = x; nameY = y; })),
+                      _draggable('1234567890', codeX, codeY, Colors.green, (x, y) => setState(() { codeX = x; codeY = y; })),
+                      _draggable('Pass: 1234', passX, passY, Colors.red, (x, y) => setState(() { passX = x; passY = y; })),
+                      _draggable('Time: ${durationCtrl.text}$durationUnit', timeX, timeY, Colors.orange, (x, y) => setState(() { timeX = x; timeY = y; })),
+                      _draggable('Size: ${sizeCtrl.text}$sizeUnit', dataX, dataY, Colors.purple, (x, y) => setState(() { dataX = x; dataY = y; })),
+                    ],
+                  );
+                },
+              ),
+            ),
+            const SizedBox(height: 10),
+            ElevatedButton.icon(
+              onPressed: _pickImage,
+              icon: const Icon(Icons.image),
+              label: const Text('اختيار خلفية'),
+              style: ElevatedButton.styleFrom(backgroundColor: Colors.grey.shade700, foregroundColor: Colors.white),
+            ),
+            const Divider(height: 30),
+            TextField(controller: networkCtrl, decoration: const InputDecoration(labelText: 'اسم الشبكة', filled: true, fillColor: Colors.white), onChanged: (_) => setState(() {})),
+            const SizedBox(height: 8),
+            DropdownButtonFormField<String>(
+              value: profile.isEmpty ? null : profile,
+              decoration: const InputDecoration(labelText: 'الباقة', filled: true, fillColor: Colors.white),
+              items: profiles.map((p) => DropdownMenuItem(value: p['name'], child: Text(p['name'] ?? ''))).toList(),
+              onChanged: (v) => setState(() => profile = v ?? ''),
+            ),
+            const SizedBox(height: 8),
+            Row(children: [
+              Expanded(child: TextField(controller: countCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'العدد', filled: true, fillColor: Colors.white))),
+              const SizedBox(width: 8),
+              Expanded(child: TextField(controller: batchCtrl, decoration: const InputDecoration(labelText: 'رقم الطبعة', filled: true, fillColor: Colors.white))),
+            ]),
+            const SizedBox(height: 8),
+            Row(children: [
+              Expanded(child: TextField(controller: codeLenCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'طول الكود', filled: true, fillColor: Colors.white))),
+              const SizedBox(width: 8),
+              Expanded(child: TextField(controller: durationCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'المدة', filled: true, fillColor: Colors.white), onChanged: (_) => setState(() {}))),
+            ]),
+            const SizedBox(height: 8),
+            Row(children: [
+              Expanded(child: TextField(controller: sizeCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'الحجم', filled: true, fillColor: Colors.white), onChanged: (_) => setState(() {}))),
+              const SizedBox(width: 8),
+              Expanded(child: DropdownButtonFormField<String>(
+                value: sizeUnit,
+                decoration: const InputDecoration(labelText: 'الوحدة', filled: true, fillColor: Colors.white),
+                items: const [DropdownMenuItem(value: 'G', child: Text('جيجا')), DropdownMenuItem(value: 'M', child: Text('ميجا'))],
+                onChanged: (v) => setState(() => sizeUnit = v ?? 'G'),
+              )),
+            ]),
+            const SizedBox(height: 20),
+            ElevatedButton.icon(
+              onPressed: generating ? null : _createAndPrint,
+              icon: const Icon(Icons.print),
+              label: Text(generating ? 'جاري...' : 'إنشاء وطباعة PDF'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF2E9E5B),
+                foregroundColor: Colors.white,
+                minimumSize: const Size(double.infinity, 55),
+              ),
+            ),
+            if (status.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Center(child: Text(status, style: const TextStyle(color: Colors.orange))),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _draggable(String text, double x, double y, Color color, Function(double, double) onUpdate) {
+    return Positioned(
+      left: x * previewW,
+      top: y * previewH,
+      child: GestureDetector(
+        onPanUpdate: (details) {
+          double nx = x + details.delta.dx / previewW;
+          double ny = y + details.delta.dy / previewH;
+          onUpdate(nx.clamp(0.0, 0.9), ny.clamp(0.0, 0.9));
+        },
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+          decoration: BoxDecoration(
+            color: Colors.white.withOpacity(0.9),
+            border: Border.all(color: color, width: 1.5),
+            borderRadius: BorderRadius.circular(4),
+          ),
+          child: Text(text, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Colors.black87)),
+        ),
+      ),
+    );
+  }
+}
