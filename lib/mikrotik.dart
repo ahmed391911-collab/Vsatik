@@ -45,6 +45,12 @@ class MtApi {
   final List<int> _buffer = [];
   bool connected = false;
 
+  // حفظ بيانات الاتصال لإعادة الاتصال التلقائي في أي وقت
+  String? _lastHost;
+  String? _lastUser;
+  String? _lastPass;
+  bool _manualDisconnect = false;
+
   // Single-completer approach (proven working)
   Completer<List<Map<String, String>>>? _completer;
   final List<Map<String, String>> _rows = [];
@@ -158,8 +164,110 @@ class MtApi {
       if (c != null && !c.isCompleted) {
         c.completeError(const MtException('Fatal error from router'));
       }
-      close();
+      _dropSocketOnly();
     }
+  }
+
+  void _dropSocketOnly() {
+    final c = _completer;
+    _completer = null;
+    if (c != null && !c.isCompleted) {
+      c.completeError(const MtException('Socket dropped'));
+    }
+    _sub?.cancel();
+    _sub = null;
+    try {
+      _socket?.destroy();
+    } catch (_) {}
+    _socket = null;
+    connected = false;
+  }
+
+  // اتصال داخلي مباشر بدون المرور على الـ queue (يُستخدم في login وفي إعادة الاتصال التلقائي)
+  Future<void> _connectAndAuth(String host, String user, String pass) async {
+    _dropSocketOnly();
+    _socket = await Socket.connect(
+      host,
+      8728,
+      timeout: const Duration(seconds: 5),
+    );
+    _socket!.setOption(SocketOption.tcpNoDelay, true);
+    _buffer.clear();
+    _rows.clear();
+    _sub = _socket!.listen(
+      _onData,
+      onError: (e) => _dropSocketOnly(),
+      onDone: () => _dropSocketOnly(),
+    );
+    connected = true;
+
+    final firstReply = await _rawWriteAndWait(
+      '/login',
+      args: {'name': user, 'password': pass},
+    );
+
+    String? challenge;
+    for (final row in firstReply) {
+      if (row.containsKey('ret')) {
+        challenge = row['ret'];
+        break;
+      }
+    }
+
+    if (challenge != null && challenge.isNotEmpty) {
+      final challengeBytes = <int>[];
+      for (var i = 0; i < challenge.length; i += 2) {
+        challengeBytes.add(
+          int.parse(challenge.substring(i, i + 2), radix: 16),
+        );
+      }
+      final input = <int>[0, ...utf8.encode(pass), ...challengeBytes];
+      final digest = md5.convert(input);
+      await _rawWriteAndWait('/login', args: {
+        'name': user,
+        'response': '00$digest',
+      });
+    }
+  }
+
+  Future<List<Map<String, String>>> _rawWriteAndWait(
+    String path, {
+    Map<String, String>? args,
+    List<String> queries = const [],
+  }) async {
+    if (_socket == null || !connected) {
+      throw const MtException('Not connected');
+    }
+
+    final words = <String>[path];
+    if (args != null) {
+      for (final e in args.entries) {
+        words.add('=${e.key}=${e.value}');
+      }
+    }
+    for (final q in queries) {
+      words.add(q);
+    }
+
+    final buffer = <int>[];
+    for (final w in words) buffer.addAll(_encodeWord(w));
+    buffer.add(0);
+
+    _rows.clear();
+    final completer = Completer<List<Map<String, String>>>();
+    _completer = completer;
+
+    _socket!.add(buffer);
+    await _socket!.flush();
+
+    return completer.future.timeout(
+      const Duration(seconds: 30),
+      onTimeout: () {
+        _completer = null;
+        _dropSocketOnly();
+        throw const MtException('Command timeout');
+      },
+    );
   }
 
   Future<List<Map<String, String>>> _sendCommand(
@@ -168,38 +276,33 @@ class MtApi {
     List<String> queries = const [],
   }) {
     final job = _queue.then((_) async {
+      // إعادة الاتصال تلقائياً إذا انقطع السوكيت
+      if ((_socket == null || !connected) &&
+          !_manualDisconnect &&
+          _lastHost != null &&
+          _lastUser != null &&
+          _lastPass != null) {
+        await _connectAndAuth(_lastHost!, _lastUser!, _lastPass!);
+      }
+
       if (_socket == null || !connected) {
         throw const MtException('Not connected');
       }
 
-      final words = <String>[path];
-      if (args != null) {
-        for (final e in args.entries) {
-          words.add('=${e.key}=${e.value}');
+      try {
+        return await _rawWriteAndWait(path, args: args, queries: queries);
+      } catch (e) {
+        // إذا سقط الاتصال فجأة أثناء تنفيذ الأمر، أعد الاتصال وحاول مرة ثانية فوراً
+        if (!_manualDisconnect &&
+            _lastHost != null &&
+            _lastUser != null &&
+            _lastPass != null &&
+            e is! MtException) {
+          await _connectAndAuth(_lastHost!, _lastUser!, _lastPass!);
+          return await _rawWriteAndWait(path, args: args, queries: queries);
         }
+        rethrow;
       }
-      for (final q in queries) {
-        words.add(q);
-      }
-
-      final buffer = <int>[];
-      for (final w in words) buffer.addAll(_encodeWord(w));
-      buffer.add(0);
-
-      _rows.clear();
-      final completer = Completer<List<Map<String, String>>>();
-      _completer = completer;
-
-      _socket!.add(buffer);
-      await _socket!.flush();
-
-      return completer.future.timeout(
-        const Duration(seconds: 60),
-        onTimeout: () {
-          _completer = null;
-          throw const MtException('Command timeout');
-        },
-      );
     });
 
     _queue = job.then<void>((_) {}, onError: (Object e, StackTrace s) {});
@@ -208,56 +311,19 @@ class MtApi {
 
   Future<MtResult> login(String host, String user, String pass) async {
     try {
-      disconnect();
-      _socket = await Socket.connect(
-        host,
-        8728,
-        timeout: const Duration(seconds: 5),
-      );
-      _buffer.clear();
-      _rows.clear();
-      _sub = _socket!.listen(
-        _onData,
-        onError: (e) => connected = false,
-        onDone: () => connected = false,
-      );
+      _manualDisconnect = false;
+      _lastHost = host;
+      _lastUser = user;
+      _lastPass = pass;
 
-      // Mark connected for the queue to allow commands
-      connected = true;
+      await _connectAndAuth(host, user, pass);
 
-      final firstReply = await _sendCommand(
-        '/login',
-        args: {'name': user, 'password': pass},
-      );
-
-      String? challenge;
-      for (final row in firstReply) {
-        if (row.containsKey('ret')) {
-          challenge = row['ret'];
-          break;
-        }
-      }
-
-      if (challenge != null && challenge.isNotEmpty) {
-        final challengeBytes = <int>[];
-        for (var i = 0; i < challenge.length; i += 2) {
-          challengeBytes.add(
-            int.parse(challenge.substring(i, i + 2), radix: 16),
-          );
-        }
-        final input = <int>[0, ...utf8.encode(pass), ...challengeBytes];
-        final digest = md5.convert(input);
-        await _sendCommand('/login', args: {
-          'name': user,
-          'response': '00$digest',
-        });
-      }
-
+      // نبض سريع كل 15 ثانية لإبقاء الاتصال حياً وإعادة اتصاله فوراً إذا سقط
       _heartbeat?.cancel();
-      _heartbeat = Timer.periodic(const Duration(minutes: 2), (timer) async {
-        if (!connected) return;
+      _heartbeat = Timer.periodic(const Duration(seconds: 15), (timer) async {
+        if (_manualDisconnect) return;
         try {
-          await _sendCommand('/system/clock/print', args: {'.proplist': 'uptime'});
+          await _sendCommand('/system/identity/print');
         } catch (_) {}
       });
 
@@ -276,14 +342,12 @@ class MtApi {
   }
 
   Future<List<Map<String, String>>> getProfiles() async {
-    if (!connected) throw const MtException('Not connected');
     return _sendCommand('/ip/hotspot/user/profile/print', args: {
       '.proplist': '.id,name,rate-limit,shared-users',
     });
   }
 
   Future<List<Map<String, String>>> getUsers() async {
-    if (!connected) throw const MtException('Not connected');
     return _sendCommand('/ip/hotspot/user/print', args: {
       '.proplist':
           '.id,name,password,profile,email,comment,disabled,bytes-in,bytes-out,limit-bytes-total,limit-uptime',
@@ -291,14 +355,12 @@ class MtApi {
   }
 
   Future<List<Map<String, String>>> getActiveUsers() async {
-    if (!connected) throw const MtException('Not connected');
     return _sendCommand('/ip/hotspot/active/print', args: {
       '.proplist': '.id,user',
     });
   }
 
   Future<MtSnapshot> getSnapshot() async {
-    if (!connected) throw const MtException('Not connected');
     try {
       final users = await getUsers();
       final profiles = await getProfiles();
@@ -322,7 +384,6 @@ class MtApi {
     List<String> ids, {
     void Function(int completed, int total)? onProgress,
   }) async {
-    if (!connected) throw const MtException('Not connected');
     int completed = 0;
     final validIds = ids.where((id) => id.isNotEmpty).toList();
     for (int i = 0; i < validIds.length; i++) {
@@ -340,7 +401,6 @@ class MtApi {
   }
 
   Future<int> deleteUsersByNames(List<String> names) async {
-    if (!connected) throw const MtException('Not connected');
     if (names.isEmpty) return 0;
     final targetSet = names.toSet();
     final allUsers = await getUsers();
@@ -410,14 +470,11 @@ class MtApi {
     });
   }
 
-  // Sequential creation (reliable) — each item waits for the previous.
-  // Batches are used only to report progress and add small pauses.
   Future<int> createVouchersBulk(
     List<Map<String, String>> vouchers,
     void Function(int completed, int total, int failed)? onProgress, {
     int batchSize = 50,
   }) async {
-    if (!connected) throw const MtException('Not connected');
     if (vouchers.isEmpty) return 0;
 
     int completed = 0;
@@ -443,7 +500,6 @@ class MtApi {
   }
 
   Future<void> refreshKnownCodes() async {
-    if (!connected) throw const MtException('Not connected');
     try {
       final users = await _sendCommand('/ip/hotspot/user/print', args: {
         '.proplist': 'name',
@@ -483,20 +539,10 @@ class MtApi {
   }
 
   void close() {
+    _manualDisconnect = true;
     _heartbeat?.cancel();
     _heartbeat = null;
-
-    final c = _completer;
-    _completer = null;
-    if (c != null && !c.isCompleted) {
-      c.completeError(const MtException('Disconnected'));
-    }
-
-    _sub?.cancel();
-    _sub = null;
-    _socket?.destroy();
-    _socket = null;
-    connected = false;
+    _dropSocketOnly();
   }
 
   void disconnect() => close();
