@@ -1363,7 +1363,7 @@ class _BulkCreateScreenState extends State<BulkCreateScreen> {
 }
 
 // ==========================================
-// شاشة الطباعة المتقدمة
+// شاشة الطباعة المتقدمة (محدثة بتصميم VISATIK)
 // ==========================================
 class AdvancedPrintScreen extends StatefulWidget {
   const AdvancedPrintScreen({super.key});
@@ -1373,27 +1373,60 @@ class AdvancedPrintScreen extends StatefulWidget {
 
 class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
   final networkCtrl = TextEditingController(text: 'VISATIK NET');
-  final countCtrl = TextEditingController(text: '1');
-  final codeLenCtrl = TextEditingController(text: '10');
-  final durationCtrl = TextEditingController(text: '5');
+  final countCtrl = TextEditingController(text: '10');
+  final codeLenCtrl = TextEditingController(text: '8');
+  final durationCtrl = TextEditingController(text: '8');
   final sizeCtrl = TextEditingController(text: '2');
   final batchCtrl = TextEditingController(text: '1');
+  final prefixCtrl = TextEditingController(text: '');
+  final colsCtrl = TextEditingController(text: '3');
+  final rowsCtrl = TextEditingController(text: '8');
 
   String profile = '';
   String durationUnit = 'h';
   String sizeUnit = 'G';
-  String passwordMode = 'same';
+  String passwordMode = 'none'; // 'none' = كود فقط, 'same' = نفس الكود
   String? backgroundPath;
   bool generating = false;
   String status = '';
   List<Map<String, String>> profiles = [];
   bool loading = true;
 
-  double nameX = 0.5, nameY = 0.15;
-  double codeX = 0.5, codeY = 0.40;
-  double passX = 0.5, passY = 0.55;
-  double timeX = 0.5, timeY = 0.70;
-  double dataX = 0.5, dataY = 0.85;
+  // إحداثيات العناصر (0.0 إلى 1.0)
+  double nameX = 0.35, nameY = 0.12;
+  double codeX = 0.30, codeY = 0.42;
+  double passX = 0.35, passY = 0.60;
+  double timeX = 0.10, timeY = 0.78;
+  double dataX = 0.65, dataY = 0.78;
+
+  // إظهار أو إخفاء العناصر
+  bool showName = true;
+  bool showCode = true;
+  bool showPass = false;
+  bool showTime = true;
+  bool showData = true;
+
+  // العنصر المختار حالياً للتعديل (name, code, pass, time, data)
+  String selectedElement = 'code';
+
+  // أحجام الخطوط لكل عنصر
+  Map<String, double> fontSizes = {
+    'name': 14.0,
+    'code': 20.0,
+    'pass': 13.0,
+    'time': 12.0,
+    'data': 12.0,
+  };
+
+  // ألوان الخطوط لكل عنصر
+  Map<String, Color> fontColors = {
+    'name': Colors.black87,
+    'code': Colors.black,
+    'pass': Colors.red.shade800,
+    'time': Colors.black87,
+    'data': Colors.black87,
+  };
+
   double previewW = 0, previewH = 0;
 
   @override
@@ -1423,31 +1456,42 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
     if (img != null) setState(() => backgroundPath = img.path);
   }
 
+  PdfColor _toPdfColor(Color c) {
+    if (c == Colors.blue.shade800) return PdfColors.blue800;
+    if (c == Colors.red.shade800) return PdfColors.red800;
+    if (c == Colors.green.shade800) return PdfColors.green800;
+    if (c == const Color(0xFF6A4C93)) return PdfColors.purple800;
+    return PdfColors.black;
+  }
+
   Future<void> _createAndPrint() async {
     if (generating) return;
     if (profile.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('اختر باقة')));
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('اختر باقة أولاً')));
       return;
     }
-    setState(() { generating = true; status = 'جاري الإنشاء...'; });
+    setState(() { generating = true; status = 'جاري الإنشاء والربط بالراوتر...'; });
     try {
       final count = int.tryParse(countCtrl.text.trim()) ?? 1;
       await MtApi.instance.refreshKnownCodes();
-      final codeLen = int.tryParse(codeLenCtrl.text.trim()) ?? 10;
-      final codes = MtApi.instance.generateUniqueCodes(count, codeLen);
+      final codeLen = int.tryParse(codeLenCtrl.text.trim()) ?? 8;
+      final prefix = prefixCtrl.text.trim();
+      final rawCodes = MtApi.instance.generateUniqueCodes(count, codeLen);
+      final codes = rawCodes.map((c) => '$prefix$c').toList();
+
       final durVal = int.tryParse(durationCtrl.text.trim()) ?? 0;
       final sizeVal = int.tryParse(sizeCtrl.text.trim()) ?? 0;
       final sizeBytes = sizeUnit == 'G' ? sizeVal * 1073741824 : sizeVal * 1048576;
-      final uptime = '$durVal$durationUnit';
+      final uptime = durVal > 0 ? '$durVal$durationUnit' : '0s';
       final email = '$uptime.${sizeVal}${sizeUnit}@nobind.vst';
 
       final vouchers = codes.map((code) => {
         'name': code,
-        'password': code,
+        'password': passwordMode == 'none' ? '' : code,
         'profile': profile,
         'email': email,
         'comment': 'B:${batchCtrl.text}',
-        'limit-uptime': uptime,
+        if (durVal > 0) 'limit-uptime': uptime,
         if (sizeBytes > 0) 'limit-bytes-total': sizeBytes.toString(),
       }).toList();
 
@@ -1455,35 +1499,111 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
 
       final pdf = pw.Document();
       pw.MemoryImage? bg;
-      if (backgroundPath != null) bg = pw.MemoryImage(await File(backgroundPath!).readAsBytes());
+      if (backgroundPath != null) {
+        bg = pw.MemoryImage(await File(backgroundPath!).readAsBytes());
+      }
 
       const double pdfW = 595.28, pdfH = 841.89;
+      final int cols = (int.tryParse(colsCtrl.text.trim()) ?? 3).clamp(1, 6);
+      final int rows = (int.tryParse(rowsCtrl.text.trim()) ?? 8).clamp(1, 15);
+      final int perPage = cols * rows;
+      const double margin = 16.0;
+      const double gap = 6.0;
+      final double cardW = (pdfW - (margin * 2) - (gap * (cols - 1))) / cols;
+      final double cardH = (pdfH - (margin * 2) - (gap * (rows - 1))) / rows;
 
-      for (final code in codes) {
+      final durLabel = durationUnit == 'h' ? 'ساعة' : 'يوم';
+      final sizeLabel = sizeUnit == 'G' ? 'قيقا' : 'ميقا';
+
+      for (int pageStart = 0; pageStart < codes.length; pageStart += perPage) {
+        final pageCodes = codes.sublist(
+          pageStart,
+          (pageStart + perPage > codes.length) ? codes.length : pageStart + perPage,
+        );
+
         pdf.addPage(
           pw.Page(
             pageFormat: PdfPageFormat.a4,
-            margin: pw.EdgeInsets.zero,
-            build: (_) => pw.Stack(
-              children: [
-                if (bg != null) pw.Positioned.fill(child: pw.Image(bg, fit: pw.BoxFit.cover)),
-                pw.Positioned(
-                  left: nameX * pdfW, top: nameY * pdfH,
-                  child: pw.Container(
-                    padding: const pw.EdgeInsets.all(4),
-                    decoration: pw.BoxDecoration(border: pw.Border.all(width: 1, color: PdfColors.blue)),
-                    child: pw.Text(networkCtrl.text, style: const pw.TextStyle(fontSize: 20)),
+            margin: const pw.EdgeInsets.all(margin),
+            build: (_) => pw.Wrap(
+              spacing: gap,
+              runSpacing: gap,
+              children: pageCodes.map((code) {
+                return pw.Container(
+                  width: cardW,
+                  height: cardH,
+                  decoration: pw.BoxDecoration(
+                    border: pw.Border.all(color: PdfColors.grey400, width: 0.8),
                   ),
-                ),
-                pw.Positioned(
-                 left: dataX * pdfW, top: dataY * pdfH,
-                  child: pw.Container(
-                    padding: const pw.EdgeInsets.all(4),
-                    decoration: pw.BoxDecoration(border: pw.Border.all(width: 1, color: PdfColors.purple)),
-                    child: pw.Text('Size: ${sizeVal}${sizeUnit}', style: const pw.TextStyle(fontSize: 14)),
+                  child: pw.Stack(
+                    children: [
+                      if (bg != null) pw.Positioned.fill(child: pw.Image(bg, fit: pw.BoxFit.cover)),
+                      if (showName)
+                        pw.Positioned(
+                          left: nameX * cardW,
+                          top: nameY * cardH,
+                          child: pw.Text(
+                            networkCtrl.text,
+                            style: pw.TextStyle(
+                              fontSize: (fontSizes['name']! * 0.65),
+                              fontWeight: pw.FontWeight.bold,
+                              color: _toPdfColor(fontColors['name']!),
+                            ),
+                          ),
+                        ),
+                      if (showCode)
+                        pw.Positioned(
+                          left: codeX * cardW,
+                          top: codeY * cardH,
+                          child: pw.Text(
+                            code,
+                            style: pw.TextStyle(
+                              fontSize: (fontSizes['code']! * 0.65),
+                              fontWeight: pw.FontWeight.bold,
+                              color: _toPdfColor(fontColors['code']!),
+                            ),
+                          ),
+                        ),
+                      if (showPass && passwordMode != 'none')
+                        pw.Positioned(
+                          left: passX * cardW,
+                          top: passY * cardH,
+                          child: pw.Text(
+                            'Pass: $code',
+                            style: pw.TextStyle(
+                              fontSize: (fontSizes['pass']! * 0.65),
+                              color: _toPdfColor(fontColors['pass']!),
+                            ),
+                          ),
+                        ),
+                      if (showTime && durVal > 0)
+                        pw.Positioned(
+                          left: timeX * cardW,
+                          top: timeY * cardH,
+                          child: pw.Text(
+                            '$durVal $durLabel',
+                            style: pw.TextStyle(
+                              fontSize: (fontSizes['time']! * 0.65),
+                              color: _toPdfColor(fontColors['time']!),
+                            ),
+                          ),
+                        ),
+                      if (showData && sizeVal > 0)
+                        pw.Positioned(
+                          left: dataX * cardW,
+                          top: dataY * cardH,
+                          child: pw.Text(
+                            'Download: $sizeVal $sizeLabel',
+                            style: pw.TextStyle(
+                              fontSize: (fontSizes['data']! * 0.65),
+                              color: _toPdfColor(fontColors['data']!),
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
-                ),
-              ],
+                );
+              }).toList(),
             ),
           ),
         );
@@ -1491,7 +1611,7 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
 
       final bytes = await pdf.save();
       await Printing.layoutPdf(onLayout: (_) async => bytes);
-      setState(() { generating = false; status = 'تم إنشاء $count كرت'; });
+      setState(() { generating = false; status = 'تم إنشاء وطباعة $count كرت بنجاح'; });
     } catch (e) {
       setState(() { generating = false; status = 'خطأ: $e'; });
     }
@@ -1505,132 +1625,542 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
     durationCtrl.dispose();
     sizeCtrl.dispose();
     batchCtrl.dispose();
+    prefixCtrl.dispose();
+    colsCtrl.dispose();
+    rowsCtrl.dispose();
     super.dispose();
+  }
+
+  String _elementTitle(String key) {
+    switch (key) {
+      case 'name': return 'اسم الشبكة';
+      case 'code': return 'الكود';
+      case 'pass': return 'كلمة السر';
+      case 'time': return 'مدة الكرت';
+      case 'data': return 'الحجم / الملاحظات';
+      default: return '';
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     if (loading) return const Scaffold(body: Center(child: CircularProgressIndicator()));
 
+    final durLabel = durationUnit == 'h' ? 'ساعة' : 'يوم';
+    final sizeLabel = sizeUnit == 'G' ? 'قيقا' : 'ميقا';
+
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-        backgroundColor: const Color(0xFFF5F5F0),
+        backgroundColor: const Color(0xFFF3F2F7),
         appBar: AppBar(
-          title: const Text('الطباعة المتقدمة', style: TextStyle(color: Colors.white)),
+          title: const Text('VISATIK - الطباعة المتقدمة', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+          centerTitle: true,
           backgroundColor: const Color(0xFF6A4C93),
           iconTheme: const IconThemeData(color: Colors.white),
+          elevation: 0,
         ),
         body: ListView(
           padding: const EdgeInsets.all(12),
           children: [
+            // 1. بطاقة المعاينة التفاعلية (Drag & Drop)
             Container(
-              height: 250,
+              height: 195,
               decoration: BoxDecoration(
                 color: Colors.white,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.grey.shade300),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: Colors.black87, width: 1.5),
+                boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.06), blurRadius: 8, offset: const Offset(0, 3))],
               ),
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  previewW = constraints.maxWidth;
-                  previewH = constraints.maxHeight;
-                  return Stack(
-                    children: [
-                      Positioned.fill(
-                        child: backgroundPath == null
-                            ? Container(color: Colors.white)
-                            : Image.file(File(backgroundPath!), fit: BoxFit.cover),
-                      ),
-                      _draggable(networkCtrl.text, nameX, nameY, Colors.blue, (x, y) => setState(() { nameX = x; nameY = y; })),
-                      _draggable('1234567890', codeX, codeY, Colors.green, (x, y) => setState(() { codeX = x; codeY = y; })),
-                      _draggable('Pass: 1234', passX, passY, Colors.red, (x, y) => setState(() { passX = x; passY = y; })),
-                      _draggable('Time: ${durationCtrl.text}$durationUnit', timeX, timeY, Colors.orange, (x, y) => setState(() { timeX = x; timeY = y; })),
-                      _draggable('Size: ${sizeCtrl.text}$sizeUnit', dataX, dataY, Colors.purple, (x, y) => setState(() { dataX = x; dataY = y; })),
-                    ],
-                  );
-                },
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(14),
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    previewW = constraints.maxWidth;
+                    previewH = constraints.maxHeight;
+                    return Stack(
+                      children: [
+                        Positioned.fill(
+                          child: backgroundPath == null
+                              ? Container(
+                                  decoration: const BoxDecoration(
+                                    gradient: LinearGradient(
+                                      colors: [Color(0xFFFDFBFF), Color(0xFFF4ECFA)],
+                                      begin: Alignment.topCenter,
+                                      end: Alignment.bottomCenter,
+                                    ),
+                                  ),
+                                )
+                              : Image.file(File(backgroundPath!), fit: BoxFit.cover),
+                        ),
+                        if (showName)
+                          _draggable('name', networkCtrl.text, nameX, nameY, (x, y) => setState(() { nameX = x; nameY = y; })),
+                        if (showCode)
+                          _draggable('code', '${prefixCtrl.text}33703722', codeX, codeY, (x, y) => setState(() { codeX = x; codeY = y; })),
+                        if (showPass)
+                          _draggable('pass', 'Pass: 1234', passX, passY, (x, y) => setState(() { passX = x; passY = y; })),
+                        if (showTime)
+                          _draggable('time', '${durationCtrl.text} $durLabel', timeX, timeY, (x, y) => setState(() { timeX = x; timeY = y; })),
+                        if (showData)
+                          _draggable('data', 'التحميل : ${sizeCtrl.text} $sizeLabel', dataX, dataY, (x, y) => setState(() { dataX = x; dataY = y; })),
+                      ],
+                    );
+                  },
+                ),
+              ),
+            ),
+            const SizedBox(height: 6),
+            const Center(
+              child: Text('دوس أي كلمة وحركها بصبعك لتعديل مكانها', style: TextStyle(color: Colors.black54, fontSize: 12, fontWeight: FontWeight.w600)),
+            ),
+            const SizedBox(height: 10),
+
+            // 2. زر اختيار القالب / الخلفية
+            ElevatedButton.icon(
+              onPressed: _pickImage,
+              icon: const Icon(Icons.wallpaper, size: 20),
+              label: Text(backgroundPath == null ? 'اختيار خلفية / قالب للكرت' : 'تم اختيار خلفية (اضغط للتغيير)', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF7B5EA7),
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               ),
             ),
             const SizedBox(height: 10),
-            ElevatedButton.icon(
-              onPressed: _pickImage,
-              icon: const Icon(Icons.image),
-              label: const Text('اختيار خلفية'),
-              style: ElevatedButton.styleFrom(backgroundColor: Colors.grey.shade700, foregroundColor: Colors.white),
-            ),
-            const Divider(height: 30),
-            TextField(controller: networkCtrl, decoration: const InputDecoration(labelText: 'اسم الشبكة', filled: true, fillColor: Colors.white), onChanged: (_) => setState(() {})),
-            const SizedBox(height: 8),
-            DropdownButtonFormField<String>(
-              value: profile.isEmpty ? null : profile,
-              decoration: const InputDecoration(labelText: 'الباقة', filled: true, fillColor: Colors.white),
-              items: profiles.map((p) => DropdownMenuItem(value: p['name'], child: Text(p['name'] ?? ''))).toList(),
-              onChanged: (v) => setState(() => profile = v ?? ''),
-            ),
-            const SizedBox(height: 8),
-            Row(children: [
-              Expanded(child: TextField(controller: countCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'العدد', filled: true, fillColor: Colors.white))),
-              const SizedBox(width: 8),
-              Expanded(child: TextField(controller: batchCtrl, decoration: const InputDecoration(labelText: 'رقم الطبعة', filled: true, fillColor: Colors.white))),
-            ]),
-            const SizedBox(height: 8),
-            Row(children: [
-              Expanded(child: TextField(controller: codeLenCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'طول الكود', filled: true, fillColor: Colors.white))),
-              const SizedBox(width: 8),
-              Expanded(child: TextField(controller: durationCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'المدة', filled: true, fillColor: Colors.white), onChanged: (_) => setState(() {}))),
-            ]),
-            const SizedBox(height: 8),
-            Row(children: [
-              Expanded(child: TextField(controller: sizeCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'الحجم', filled: true, fillColor: Colors.white), onChanged: (_) => setState(() {}))),
-              const SizedBox(width: 8),
-              Expanded(child: DropdownButtonFormField<String>(
-                value: sizeUnit,
-                decoration: const InputDecoration(labelText: 'الوحدة', filled: true, fillColor: Colors.white),
-                items: const [DropdownMenuItem(value: 'G', child: Text('جيجا')), DropdownMenuItem(value: 'M', child: Text('ميجا'))],
-                onChanged: (v) => setState(() => sizeUnit = v ?? 'G'),
-              )),
-            ]),
-            const SizedBox(height: 20),
-            ElevatedButton.icon(
-              onPressed: generating ? null : _createAndPrint,
-              icon: const Icon(Icons.print),
-              label: Text(generating ? 'جاري...' : 'إنشاء وطباعة PDF'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF2E9E5B),
-                foregroundColor: Colors.white,
-                minimumSize: const Size(double.infinity, 55),
+
+            // 3. شريط التحكم في العنصر المختار (حجم الخط واللون)
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFF8E1),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFFE6B800), width: 1.2),
               ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text('المختار للتعديل: ${_elementTitle(selectedElement)}', style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.black87)),
+                      Row(
+                        children: [
+                          IconButton(
+                            icon: const Icon(Icons.remove_circle_outline, color: Colors.black87),
+                            constraints: const BoxConstraints(),
+                            padding: EdgeInsets.zero,
+                            onPressed: () => setState(() {
+                              fontSizes[selectedElement] = (fontSizes[selectedElement]! - 1).clamp(8.0, 32.0);
+                            }),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            child: Text('${fontSizes[selectedElement]!.toInt()}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.add_circle_outline, color: Colors.black87),
+                            constraints: const BoxConstraints(),
+                            padding: EdgeInsets.zero,
+                            onPressed: () => setState(() {
+                              fontSizes[selectedElement] = (fontSizes[selectedElement]! + 1).clamp(8.0, 32.0);
+                            }),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceAround,
+                    children: [
+                      _colorDot(Colors.black),
+                      _colorDot(Colors.blue.shade800),
+                      _colorDot(Colors.red.shade800),
+                      _colorDot(Colors.green.shade800),
+                      _colorDot(const Color(0xFF6A4C93)),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+
+            // 4. إعدادات الباقة والتوليد
+            _visatikRow(
+              label: 'باقة هوتسبوت',
+              child: DropdownButtonHideUnderline(
+                child: DropdownButton<String>(
+                  value: profile.isEmpty ? null : profile,
+                  isExpanded: true,
+                  items: profiles.map((p) => DropdownMenuItem(value: p['name'], child: Center(child: Text(p['name'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold))))).toList(),
+                  onChanged: (v) => setState(() => profile = v ?? ''),
+                ),
+              ),
+            ),
+            _visatikRow(
+              label: 'عدد أرقام الكود',
+              child: TextField(
+                controller: codeLenCtrl,
+                textAlign: TextAlign.center,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(border: InputBorder.none, isDense: true),
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+            ),
+            _visatikRow(
+              label: 'كلمة السر',
+              child: DropdownButtonHideUnderline(
+                child: DropdownButton<String>(
+                  value: passwordMode,
+                  isExpanded: true,
+                  items: const [
+                    DropdownMenuItem(value: 'none', child: Center(child: Text('بدون (كود فقط)', style: TextStyle(fontWeight: FontWeight.bold)))),
+                    DropdownMenuItem(value: 'same', child: Center(child: Text('نفس الكود', style: TextStyle(fontWeight: FontWeight.bold)))),
+                  ],
+                  onChanged: (v) => setState(() {
+                    passwordMode = v ?? 'none';
+                    showPass = passwordMode != 'none';
+                  }),
+                ),
+              ),
+            ),
+            _visatikRow(
+              label: 'عدد الكروت',
+              child: TextField(
+                controller: countCtrl,
+                textAlign: TextAlign.center,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(border: InputBorder.none, isDense: true),
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+            ),
+            _visatikRow(
+              label: 'الصلاحية',
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: durationCtrl,
+                      textAlign: TextAlign.center,
+                      keyboardType: TextInputType.number,
+                      onChanged: (_) => setState(() {}),
+                      decoration: const InputDecoration(border: InputBorder.none, isDense: true),
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                  Container(width: 1, height: 24, color: Colors.grey.shade300),
+                  Expanded(
+                    child: DropdownButtonHideUnderline(
+                      child: DropdownButton<String>(
+                        value: durationUnit,
+                        isExpanded: true,
+                        items: const [
+                          DropdownMenuItem(value: 'h', child: Center(child: Text('ساعة', style: TextStyle(fontWeight: FontWeight.bold)))),
+                          DropdownMenuItem(value: 'd', child: Center(child: Text('يوم', style: TextStyle(fontWeight: FontWeight.bold)))),
+                        ],
+                        onChanged: (v) => setState(() => durationUnit = v ?? 'h'),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            _visatikRow(
+              label: 'الحجم',
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: sizeCtrl,
+                      textAlign: TextAlign.center,
+                      keyboardType: TextInputType.number,
+                      onChanged: (_) => setState(() {}),
+                      decoration: const InputDecoration(border: InputBorder.none, isDense: true),
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                  Container(width: 1, height: 24, color: Colors.grey.shade300),
+                  Expanded(
+                    child: DropdownButtonHideUnderline(
+                      child: DropdownButton<String>(
+                        value: sizeUnit,
+                        isExpanded: true,
+                        items: const [
+                          DropdownMenuItem(value: 'G', child: Center(child: Text('قيقا', style: TextStyle(fontWeight: FontWeight.bold)))),
+                          DropdownMenuItem(value: 'M', child: Center(child: Text('ميقا', style: TextStyle(fontWeight: FontWeight.bold)))),
+                        ],
+                        onChanged: (v) => setState(() => sizeUnit = v ?? 'G'),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            _visatikRow(
+              label: 'بادئة الكرت',
+              child: TextField(
+                controller: prefixCtrl,
+                textAlign: TextAlign.center,
+                onChanged: (_) => setState(() {}),
+                decoration: const InputDecoration(hintText: 'لا يوجد', border: InputBorder.none, isDense: true),
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+            ),
+            _visatikRow(
+              label: 'رقم الطبعة',
+              child: TextField(
+                controller: batchCtrl,
+                textAlign: TextAlign.center,
+                decoration: const InputDecoration(border: InputBorder.none, isDense: true),
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+            ),
+
+            // 5. تقسيم صفحة A4 (الأعمدة والصفوف)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 8),
+              child: Text('بيانات الصفحة (توزيع A4):', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Color(0xFF6A4C93))),
+            ),
+            Row(
+              children: [
+                Expanded(
+                  child: _visatikRow(
+                    label: 'الأعمدة',
+                    child: TextField(
+                      controller: colsCtrl,
+                      textAlign: TextAlign.center,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(border: InputBorder.none, isDense: true),
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _visatikRow(
+                    label: 'الصفوف',
+                    child: TextField(
+                      controller: rowsCtrl,
+                      textAlign: TextAlign.center,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(border: InputBorder.none, isDense: true),
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+
+            // 6. مفاتيح إظهار وإخفاء العناصر على الكرت
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 8),
+              child: Text('عناصر الكرت الظاهرة:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Color(0xFF6A4C93))),
+            ),
+            _toggleRow(
+              label: 'اسم الشبكة',
+              value: showName,
+              onChanged: (v) => setState(() => showName = v),
+              child: TextField(
+                controller: networkCtrl,
+                textAlign: TextAlign.center,
+                onChanged: (_) => setState(() {}),
+                decoration: const InputDecoration(border: InputBorder.none, isDense: true),
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+            ),
+            _toggleRow(
+              label: 'مدة الكرت',
+              value: showTime,
+              onChanged: (v) => setState(() => showTime = v),
+              child: Center(child: Text('${durationCtrl.text} $durLabel', style: const TextStyle(fontWeight: FontWeight.bold))),
+            ),
+            _toggleRow(
+              label: 'الحجم / التحميل',
+              value: showData,
+              onChanged: (v) => setState(() => showData = v),
+              child: Center(child: Text('التحميل : ${sizeCtrl.text} $sizeLabel', style: const TextStyle(fontWeight: FontWeight.bold))),
+            ),
+            _toggleRow(
+              label: 'الكود',
+              value: showCode,
+              onChanged: (v) => setState(() => showCode = v),
+              child: const Center(child: Text('يظهر في القالب', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.black54))),
+            ),
+
+            const SizedBox(height: 16),
+
+            // 7. أزرار الطباعة والرجوع
+            Row(
+              children: [
+                Expanded(
+                  flex: 2,
+                  child: ElevatedButton.icon(
+                    onPressed: generating ? null : _createAndPrint,
+                    icon: const Icon(Icons.print),
+                    label: Text(generating ? 'جاري الإنشاء...' : 'حفظ وطباعة PDF', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF2E9E5B),
+                      foregroundColor: Colors.white,
+                      minimumSize: const Size(0, 54),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: ElevatedButton.icon(
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(Icons.arrow_forward),
+                    label: const Text('رجوع', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF6A4C93),
+                      foregroundColor: Colors.white,
+                      minimumSize: const Size(0, 54),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    ),
+                  ),
+                ),
+              ],
             ),
             if (status.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: 12),
-                child: Center(child: Text(status, style: const TextStyle(color: Colors.orange))),
+                child: Center(
+                  child: Text(status, style: const TextStyle(color: Color(0xFF2E9E5B), fontWeight: FontWeight.bold)),
+                ),
               ),
+            const SizedBox(height: 20),
           ],
         ),
       ),
     );
   }
 
-  Widget _draggable(String text, double x, double y, Color color, Function(double, double) onUpdate) {
+  Widget _colorDot(Color color) {
+    final bool isSelected = fontColors[selectedElement] == color;
+    return GestureDetector(
+      onTap: () => setState(() => fontColors[selectedElement] = color),
+      child: Container(
+        width: 28,
+        height: 28,
+        decoration: BoxDecoration(
+          color: color,
+          shape: BoxShape.circle,
+          border: Border.all(color: isSelected ? const Color(0xFFE6B800) : Colors.white, width: isSelected ? 3 : 1.5),
+          boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.15), blurRadius: 3)],
+        ),
+      ),
+    );
+  }
+
+  Widget _visatikRow({required String label, required Widget child}) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Colors.grey.shade300),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            flex: 2,
+            child: Text(label, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Colors.black87)),
+          ),
+          Expanded(
+            flex: 3,
+            child: Container(
+              height: 38,
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF9F9FB),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: Colors.grey.shade300),
+              ),
+              child: Center(child: child),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _toggleRow({required String label, required bool value, required ValueChanged<bool> onChanged, required Widget child}) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Colors.grey.shade300),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            flex: 2,
+            child: Text(label, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Colors.black87)),
+          ),
+          Expanded(
+            flex: 3,
+            child: Container(
+              height: 38,
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF9F9FB),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: Colors.grey.shade300),
+              ),
+              child: child,
+            ),
+          ),
+          const SizedBox(width: 8),
+          GestureDetector(
+            onTap: () => onChanged(!value),
+            child: Container(
+              width: 32,
+              height: 32,
+              decoration: BoxDecoration(
+                color: value ? const Color(0xFF2E9E5B) : Colors.grey.shade300,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Icon(Icons.check, color: value ? Colors.white : Colors.transparent, size: 20),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _draggable(String key, String text, double x, double y, Function(double, double) onUpdate) {
+    final bool isSelected = selectedElement == key;
     return Positioned(
       left: x * previewW,
       top: y * previewH,
       child: GestureDetector(
+        onTap: () => setState(() => selectedElement = key),
         onPanUpdate: (details) {
+          setState(() => selectedElement = key);
           double nx = x + details.delta.dx / previewW;
           double ny = y + details.delta.dy / previewH;
-          onUpdate(nx.clamp(0.0, 0.9), ny.clamp(0.0, 0.9));
+          onUpdate(nx.clamp(0.0, 0.85), ny.clamp(0.0, 0.85));
         },
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
           decoration: BoxDecoration(
-            color: Colors.white.withOpacity(0.9),
-            border: Border.all(color: color, width: 1.5),
+            color: isSelected ? const Color(0xFFFFF8E1).withOpacity(0.85) : Colors.transparent,
+            border: isSelected ? Border.all(color: const Color(0xFFE6B800), width: 1.5) : null,
             borderRadius: BorderRadius.circular(4),
           ),
-          child: Text(text, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Colors.black87)),
+          child: Text(
+            text,
+            style: TextStyle(
+              fontSize: fontSizes[key],
+              fontWeight: FontWeight.bold,
+              color: fontColors[key],
+            ),
+          ),
         ),
       ),
     );
