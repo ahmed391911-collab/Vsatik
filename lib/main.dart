@@ -2941,7 +2941,9 @@ class _PreviousFilesScreenState extends State<PreviousFilesScreen> {
                           title: Text('$batch'),
                           trailing: IconButton(
                             icon: const Icon(Icons.delete, color: Colors.red),
-                            onPressed: () => _showDeleteDialog(index),
+                            onPressed: () async {
+  await _deleteFromRouterAndHistory(index);
+},
                           ),
                         ),
                       );
