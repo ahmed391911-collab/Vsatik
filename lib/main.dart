@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -1365,6 +1366,66 @@ class _BulkCreateScreenState extends State<BulkCreateScreen> {
 // ==========================================
 // شاشة الطباعة المتقدمة (محدثة بتصميم VISATIK)
 // ==========================================
+// ==========================================
+// نماذج بيانات القوالب والملفات السابقة
+// ==========================================
+class BuiltInTemplate {
+  final String id;
+  final String name;
+  final Color c1;
+  final Color c2;
+  final Color border;
+  final PdfColor pdfC1;
+  final PdfColor pdfC2;
+  final PdfColor pdfBorder;
+
+  const BuiltInTemplate({
+    required this.id,
+    required this.name,
+    required this.c1,
+    required this.c2,
+    required this.border,
+    required this.pdfC1,
+    required this.pdfC2,
+    required this.pdfBorder,
+  });
+}
+
+class SavedPdfBatch {
+  final String id;
+  final String title;
+  final String filePath;
+  final String dateStr;
+  final List<String> codes;
+
+  SavedPdfBatch({
+    required this.id,
+    required this.title,
+    required this.filePath,
+    required this.dateStr,
+    required this.codes,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'filePath': filePath,
+        'dateStr': dateStr,
+        'codes': codes,
+      };
+
+  factory SavedPdfBatch.fromJson(Map<String, dynamic> j) => SavedPdfBatch(
+        id: j['id'] ?? '',
+        title: j['title'] ?? '',
+        filePath: j['filePath'] ?? '',
+        dateStr: j['dateStr'] ?? '',
+        codes: List<String>.from(j['codes'] ?? []),
+      );
+}
+
+// ==========================================
+// شاشة الطباعة المتقدمة الشاملة
+// ==========================================
 class AdvancedPrintScreen extends StatefulWidget {
   const AdvancedPrintScreen({super.key});
   @override
@@ -1373,58 +1434,146 @@ class AdvancedPrintScreen extends StatefulWidget {
 
 class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
   final networkCtrl = TextEditingController(text: 'VISATIK NET');
-  final countCtrl = TextEditingController(text: '10');
+  final countCtrl = TextEditingController(text: '20');
   final codeLenCtrl = TextEditingController(text: '8');
+  final passLenCtrl = TextEditingController(text: '6');
   final durationCtrl = TextEditingController(text: '8');
   final sizeCtrl = TextEditingController(text: '2');
   final batchCtrl = TextEditingController(text: '1');
   final prefixCtrl = TextEditingController(text: '');
-  final colsCtrl = TextEditingController(text: '3');
-  final rowsCtrl = TextEditingController(text: '8');
+  final colsCtrl = TextEditingController(text: '4');
+  final rowsCtrl = TextEditingController(text: '10');
 
   String profile = '';
   String durationUnit = 'h';
   String sizeUnit = 'G';
-  String passwordMode = 'none'; // 'none' = كود فقط, 'same' = نفس الكود
-  String? backgroundPath;
+  // خيارات كلمة السر: 'none' = بدون باسورد, 'same' = متساويان, 'different' = باسورد مختلف
+  String passwordMode = 'none';
+  bool bindMac = false;
+
+  // القوالب والخلفيات
+  String selectedTemplateType = 'builtin'; // 'builtin' أو 'custom'
+  int selectedBuiltinIndex = 0;
+  int selectedCustomSlot = -1;
+  List<String?> customTemplatePaths = List<String?>.filled(12, null);
+
+  final List<BuiltInTemplate> builtInTemplates = const [
+    BuiltInTemplate(
+      id: 't1',
+      name: 'أبيض وردي نضيف',
+      c1: Color(0xFFFFFFFF),
+      c2: Color(0xFFF6ECF9),
+      border: Color(0xFF6A4C93),
+      pdfC1: PdfColors.white,
+      pdfC2: PdfColor.fromInt(0xFFF6ECF9),
+      pdfBorder: PdfColor.fromInt(0xFF6A4C93),
+    ),
+    BuiltInTemplate(
+      id: 't2',
+      name: 'ملكي بنفسجي ذهبي',
+      c1: Color(0xFFF3E5F5),
+      c2: Color(0xFFFFF8E1),
+      border: Color(0xFFD4AF37),
+      pdfC1: PdfColor.fromInt(0xFFF3E5F5),
+      pdfC2: PdfColor.fromInt(0xFFFFF8E1),
+      pdfBorder: PdfColor.fromInt(0xFFD4AF37),
+    ),
+    BuiltInTemplate(
+      id: 't3',
+      name: 'أخضر زمردي فاتح',
+      c1: Color(0xFFE8F5E9),
+      c2: Color(0xFFFFFFFF),
+      border: Color(0xFF2E9E5B),
+      pdfC1: PdfColor.fromInt(0xFFE8F5E9),
+      pdfC2: PdfColors.white,
+      pdfBorder: PdfColor.fromInt(0xFF2E9E5B),
+    ),
+    BuiltInTemplate(
+      id: 't4',
+      name: 'أزرق سماوي صافي',
+      c1: Color(0xFFE3F2FD),
+      c2: Color(0xFFFFFFFF),
+      border: Color(0xFF1565C0),
+      pdfC1: PdfColor.fromInt(0xFFE3F2FD),
+      pdfC2: PdfColors.white,
+      pdfBorder: PdfColor.fromInt(0xFF1565C0),
+    ),
+    BuiltInTemplate(
+      id: 't5',
+      name: 'ذهبي فاخر',
+      c1: Color(0xFFFFFDE7),
+      c2: Color(0xFFFFECB3),
+      border: Color(0xFFB7950B),
+      pdfC1: PdfColor.fromInt(0xFFFFFDE7),
+      pdfC2: PdfColor.fromInt(0xFFFFECB3),
+      pdfBorder: PdfColor.fromInt(0xFFB7950B),
+    ),
+    BuiltInTemplate(
+      id: 't6',
+      name: 'فيروزي حديث',
+      c1: Color(0xFFE0F7FA),
+      c2: Color(0xFFF1F8E9),
+      border: Color(0xFF00838F),
+      pdfC1: PdfColor.fromInt(0xFFE0F7FA),
+      pdfC2: PdfColor.fromInt(0xFFF1F8E9),
+      pdfBorder: PdfColor.fromInt(0xFF00838F),
+    ),
+    BuiltInTemplate(
+      id: 't7',
+      name: 'برتقالي دافئ',
+      c1: Color(0xFFFFF3E0),
+      c2: Color(0xFFFFFFFF),
+      border: Color(0xFFEF6C00),
+      pdfC1: PdfColor.fromInt(0xFFFFF3E0),
+      pdfC2: PdfColors.white,
+      pdfBorder: PdfColor.fromInt(0xFFEF6C00),
+    ),
+    BuiltInTemplate(
+      id: 't8',
+      name: 'كلاسيك أبيض سادة',
+      c1: Color(0xFFFFFFFF),
+      c2: Color(0xFFF8F9FA),
+      border: Color(0xFF424242),
+      pdfC1: PdfColors.white,
+      pdfC2: PdfColor.fromInt(0xFFF8F9FA),
+      pdfBorder: PdfColor.fromInt(0xFF424242),
+    ),
+  ];
+
   bool generating = false;
   String status = '';
   List<Map<String, String>> profiles = [];
   bool loading = true;
 
-  // إحداثيات العناصر (0.0 إلى 1.0)
-  double nameX = 0.35, nameY = 0.12;
-  double codeX = 0.30, codeY = 0.42;
-  double passX = 0.35, passY = 0.60;
-  double timeX = 0.10, timeY = 0.78;
-  double dataX = 0.65, dataY = 0.78;
+  // إحداثيات نسبية (0.0 إلى 1.0)
+  double nameX = 0.28, nameY = 0.08;
+  double codeX = 0.25, codeY = 0.36;
+  double passX = 0.28, passY = 0.58;
+  double timeX = 0.08, timeY = 0.78;
+  double dataX = 0.58, dataY = 0.78;
 
-  // إظهار أو إخفاء العناصر
   bool showName = true;
   bool showCode = true;
   bool showPass = false;
   bool showTime = true;
   bool showData = true;
 
-  // العنصر المختار حالياً للتعديل (name, code, pass, time, data)
   String selectedElement = 'code';
 
-  // أحجام الخطوط لكل عنصر
   Map<String, double> fontSizes = {
-    'name': 14.0,
-    'code': 20.0,
-    'pass': 13.0,
-    'time': 12.0,
-    'data': 12.0,
+    'name': 13.0,
+    'code': 18.0,
+    'pass': 12.0,
+    'time': 11.0,
+    'data': 11.0,
   };
 
-  // ألوان الخطوط لكل عنصر
   Map<String, Color> fontColors = {
-    'name': Colors.black87,
+    'name': const Color(0xFF6A4C93),
     'code': Colors.black,
     'pass': Colors.red.shade800,
     'time': Colors.black87,
-    'data': Colors.black87,
+    'data': Colors.green.shade900,
   };
 
   double previewW = 0, previewH = 0;
@@ -1432,7 +1581,65 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
   @override
   void initState() {
     super.initState();
-    _loadProfiles();
+    _initAll();
+  }
+
+  Future<void> _initAll() async {
+    await _loadSavedTemplates();
+    await _loadProfiles();
+  }
+
+  Future<void> _loadSavedTemplates() async {
+    final prefs = await SharedPreferences.getInstance();
+    final savedList = prefs.getStringList('custom_template_slots');
+    if (savedList != null && savedList.length == 12) {
+      for (int i = 0; i < 12; i++) {
+        final p = savedList[i];
+        if (p.isNotEmpty && File(p).existsSync()) {
+          customTemplatePaths[i] = p;
+        }
+      }
+    }
+    final tType = prefs.getString('sel_tpl_type') ?? 'builtin';
+    final bIdx = prefs.getInt('sel_builtin_idx') ?? 0;
+    final cSlot = prefs.getInt('sel_custom_slot') ?? -1;
+    if (mounted) {
+      setState(() {
+        selectedTemplateType = tType;
+        selectedBuiltinIndex = bIdx.clamp(0, builtInTemplates.length - 1);
+        selectedCustomSlot = cSlot;
+      });
+    }
+  }
+
+  Future<void> _saveTemplateSelection() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('sel_tpl_type', selectedTemplateType);
+    await prefs.setInt('sel_builtin_idx', selectedBuiltinIndex);
+    await prefs.setInt('sel_custom_slot', selectedCustomSlot);
+    await prefs.setStringList(
+      'custom_template_slots',
+      customTemplatePaths.map((e) => e ?? '').toList(),
+    );
+  }
+
+  Future<void> _uploadCustomSlot(int slotIndex) async {
+    final picker = ImagePicker();
+    final img = await picker.pickImage(source: ImageSource.gallery, maxWidth: 1600);
+    if (img == null) return;
+
+    // نسخ الصورة لمجلد دائم داخل بيانات التطبيق حتى لا تحذف أبداً
+    final permDir = Directory('${Directory.systemTemp.parent.path}/visatik_templates');
+    if (!permDir.existsSync()) permDir.createSync(recursive: true);
+    final destPath = '${permDir.path}/tpl_slot_$slotIndex.jpg';
+    await File(img.path).copy(destPath);
+
+    setState(() {
+      customTemplatePaths[slotIndex] = destPath;
+      selectedTemplateType = 'custom';
+      selectedCustomSlot = slotIndex;
+    });
+    await _saveTemplateSelection();
   }
 
   Future<void> _loadProfiles() async {
@@ -1446,175 +1653,498 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
         });
       }
     } catch (e) {
-      if (mounted) setState(() { loading = false; status = 'فشل: $e'; });
+      if (mounted) setState(() { loading = false; status = 'فشل جلب الباقات: $e'; });
     }
-  }
-
-  Future<void> _pickImage() async {
-    final picker = ImagePicker();
-    final img = await picker.pickImage(source: ImageSource.gallery, maxWidth: 2000);
-    if (img != null) setState(() => backgroundPath = img.path);
   }
 
   PdfColor _toPdfColor(Color c) {
     if (c == Colors.blue.shade800) return PdfColors.blue800;
     if (c == Colors.red.shade800) return PdfColors.red800;
-    if (c == Colors.green.shade800) return PdfColors.green800;
+    if (c == Colors.green.shade900 || c == Colors.green.shade800) return PdfColors.green900;
     if (c == const Color(0xFF6A4C93)) return PdfColors.purple800;
     return PdfColors.black;
+  }
+
+  String _randomDigits(int len) {
+    final rnd = Random.secure();
+    String s = '';
+    for (int i = 0; i < len; i++) {
+      s += rnd.nextInt(10).toString();
+    }
+    return s;
   }
 
   Future<void> _createAndPrint() async {
     if (generating) return;
     if (profile.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('اختر باقة أولاً')));
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('اختر باقة هوتسبوت أولاً')));
       return;
     }
-    setState(() { generating = true; status = 'جاري الإنشاء والربط بالراوتر...'; });
+    setState(() { generating = true; status = 'جاري إنشاء الكروت وإرسالها للراوتر...'; });
+
     try {
-      final count = int.tryParse(countCtrl.text.trim()) ?? 1;
+      final count = (int.tryParse(countCtrl.text.trim()) ?? 1).clamp(1, 2000);
       await MtApi.instance.refreshKnownCodes();
-      final codeLen = int.tryParse(codeLenCtrl.text.trim()) ?? 8;
+      final codeLen = (int.tryParse(codeLenCtrl.text.trim()) ?? 8).clamp(4, 20);
+      final passLen = (int.tryParse(passLenCtrl.text.trim()) ?? 6).clamp(4, 20);
       final prefix = prefixCtrl.text.trim();
+
       final rawCodes = MtApi.instance.generateUniqueCodes(count, codeLen);
-      final codes = rawCodes.map((c) => '$prefix$c').toList();
+      final List<Map<String, String>> generatedCards = [];
 
       final durVal = int.tryParse(durationCtrl.text.trim()) ?? 0;
       final sizeVal = int.tryParse(sizeCtrl.text.trim()) ?? 0;
       final sizeBytes = sizeUnit == 'G' ? sizeVal * 1073741824 : sizeVal * 1048576;
       final uptime = durVal > 0 ? '$durVal$durationUnit' : '0s';
-      final email = '$uptime.${sizeVal}${sizeUnit}@nobind.vst';
 
-      final vouchers = codes.map((code) => {
-        'name': code,
-        'password': passwordMode == 'none' ? '' : code,
-        'profile': profile,
-        'email': email,
-        'comment': 'B:${batchCtrl.text}',
-        if (durVal > 0) 'limit-uptime': uptime,
-        if (sizeBytes > 0) 'limit-bytes-total': sizeBytes.toString(),
-      }).toList();
+      // صيغة الربط بالماك كما حددتها بالضبط
+      final macDomain = bindMac ? 'bent.vst' : 'nobent.vst';
+      final email = '$uptime.${sizeVal}${sizeUnit}@$macDomain';
 
-      await MtApi.instance.createVouchersBulk(vouchers, (c, t, f) {});
+      final vouchers = <Map<String, String>>[];
+      for (final raw in rawCodes) {
+        final fullCode = '$prefix$raw';
+        String pass = '';
+        if (passwordMode == 'same') {
+          pass = fullCode;
+        } else if (passwordMode == 'different') {
+          pass = _randomDigits(passLen);
+        }
 
-      final pdf = pw.Document();
-      pw.MemoryImage? bg;
-      if (backgroundPath != null) {
-        bg = pw.MemoryImage(await File(backgroundPath!).readAsBytes());
+        generatedCards.add({'code': fullCode, 'pass': pass});
+        vouchers.add({
+          'name': fullCode,
+          'password': pass,
+          'profile': profile,
+          'email': email,
+          'comment': 'B:${batchCtrl.text}',
+          if (durVal > 0) 'limit-uptime': uptime,
+          if (sizeBytes > 0) 'limit-bytes-total': sizeBytes.toString(),
+        });
       }
 
-      const double pdfW = 595.28, pdfH = 841.89;
-      final int cols = (int.tryParse(colsCtrl.text.trim()) ?? 3).clamp(1, 6);
-      final int rows = (int.tryParse(rowsCtrl.text.trim()) ?? 8).clamp(1, 15);
+      await MtApi.instance.createVouchersBulk(vouchers, (c, t, f) {
+        if (mounted) setState(() => status = 'جاري الإضافة للراوتر: $c / $t');
+      });
+
+      if (mounted) setState(() => status = 'جاري تجهيز ملف PDF بالخط العربي...');
+
+      // تحميل الخط العربي الثابت المدمج في مكتبة printing
+      pw.Font? arabicFont;
+      try {
+        arabicFont = await PdfGoogleFonts.cairoBold();
+      } catch (_) {}
+
+      final pdf = pw.Document(
+        theme: arabicFont != null ? pw.ThemeData.withFont(base: arabicFont, bold: arabicFont) : null,
+      );
+
+      pw.MemoryImage? customBgImage;
+      if (selectedTemplateType == 'custom' &&
+          selectedCustomSlot >= 0 &&
+          customTemplatePaths[selectedCustomSlot] != null) {
+        final f = File(customTemplatePaths[selectedCustomSlot]!);
+        if (f.existsSync()) {
+          customBgImage = pw.MemoryImage(await f.readAsBytes());
+        }
+      }
+
+      final activeBuiltIn = builtInTemplates[selectedBuiltinIndex];
+
+      // حساب أبعاد الشبكة بدقة متناهية بدون تجاوز حدود A4
+      const double pdfW = 595.28;
+      const double pdfH = 841.89;
+      final int cols = (int.tryParse(colsCtrl.text.trim()) ?? 4).clamp(1, 10);
+      final int rows = (int.tryParse(rowsCtrl.text.trim()) ?? 10).clamp(1, 30);
       final int perPage = cols * rows;
-      const double margin = 16.0;
-      const double gap = 6.0;
-      final double cardW = (pdfW - (margin * 2) - (gap * (cols - 1))) / cols;
-      final double cardH = (pdfH - (margin * 2) - (gap * (rows - 1))) / rows;
+
+      const double pageMargin = 14.0;
+      const double cellGap = 4.0;
+      final double usableW = pdfW - (pageMargin * 2);
+      final double usableH = pdfH - (pageMargin * 2);
+      final double cardW = (usableW - (cellGap * (cols - 1))) / cols;
+      final double cardH = (usableH - (cellGap * (rows - 1))) / rows;
+
+      // نسبة تصغير الخط لتتناسب مع حجم الكرت الفعلي مقارنة بشاشة المعاينة
+      final double scaleFactor = (cardW / (previewW > 0 ? previewW : 320.0)).clamp(0.32, 1.2);
 
       final durLabel = durationUnit == 'h' ? 'ساعة' : 'يوم';
       final sizeLabel = sizeUnit == 'G' ? 'قيقا' : 'ميقا';
 
-      for (int pageStart = 0; pageStart < codes.length; pageStart += perPage) {
-        final pageCodes = codes.sublist(
+      for (int pageStart = 0; pageStart < generatedCards.length; pageStart += perPage) {
+        final pageSlice = generatedCards.sublist(
           pageStart,
-          (pageStart + perPage > codes.length) ? codes.length : pageStart + perPage,
+          (pageStart + perPage > generatedCards.length) ? generatedCards.length : pageStart + perPage,
         );
 
         pdf.addPage(
           pw.Page(
             pageFormat: PdfPageFormat.a4,
-            margin: const pw.EdgeInsets.all(margin),
-            build: (_) => pw.Wrap(
-              spacing: gap,
-              runSpacing: gap,
-              children: pageCodes.map((code) {
-                return pw.Container(
-                  width: cardW,
-                  height: cardH,
-                  decoration: pw.BoxDecoration(
-                    border: pw.Border.all(color: PdfColors.grey400, width: 0.8),
-                  ),
-                  child: pw.Stack(
-                    children: [
-                      if (bg != null) pw.Positioned.fill(child: pw.Image(bg, fit: pw.BoxFit.cover)),
-                      if (showName)
-                        pw.Positioned(
-                          left: nameX * cardW,
-                          top: nameY * cardH,
-                          child: pw.Text(
-                            networkCtrl.text,
-                            style: pw.TextStyle(
-                              fontSize: (fontSizes['name']! * 0.65),
-                              fontWeight: pw.FontWeight.bold,
-                              color: _toPdfColor(fontColors['name']!),
-                            ),
+            margin: const pw.EdgeInsets.all(pageMargin),
+            build: (_) {
+              return pw.Column(
+                children: List.generate(rows, (r) {
+                  return pw.Padding(
+                    padding: pw.EdgeInsets.only(bottom: r == rows - 1 ? 0 : cellGap),
+                    child: pw.Row(
+                      children: List.generate(cols, (c) {
+                        final idx = r * cols + c;
+                        if (idx >= pageSlice.length) {
+                          return pw.Container(
+                            width: cardW,
+                            height: cardH,
+                            margin: pw.EdgeInsets.only(right: c == cols - 1 ? 0 : cellGap),
+                          );
+                        }
+                        final item = pageSlice[idx];
+                        final code = item['code']!;
+                        final pass = item['pass']!;
+
+                        return pw.Container(
+                          width: cardW,
+                          height: cardH,
+                          margin: pw.EdgeInsets.only(right: c == cols - 1 ? 0 : cellGap),
+                          decoration: pw.BoxDecoration(
+                            color: customBgImage == null ? activeBuiltIn.pdfC1 : null,
+                            border: pw.Border.all(color: activeBuiltIn.pdfBorder, width: 0.8),
+                            borderRadius: pw.BorderRadius.circular(3),
                           ),
-                        ),
-                      if (showCode)
-                        pw.Positioned(
-                          left: codeX * cardW,
-                          top: codeY * cardH,
-                          child: pw.Text(
-                            code,
-                            style: pw.TextStyle(
-                              fontSize: (fontSizes['code']! * 0.65),
-                              fontWeight: pw.FontWeight.bold,
-                              color: _toPdfColor(fontColors['code']!),
-                            ),
+                          child: pw.Stack(
+                            children: [
+                              if (customBgImage != null)
+                                pw.Positioned.fill(
+                                  child: pw.Image(customBgImage, fit: pw.BoxFit.cover),
+                                ),
+                              if (showName)
+                                pw.Positioned(
+                                  left: nameX * cardW,
+                                  top: nameY * cardH,
+                                  child: pw.Directionality(
+                                    textDirection: pw.TextDirection.rtl,
+                                    child: pw.Text(
+                                      networkCtrl.text,
+                                      style: pw.TextStyle(
+                                        fontSize: (fontSizes['name']! * scaleFactor).clamp(5.0, 22.0),
+                                        fontWeight: pw.FontWeight.bold,
+                                        color: _toPdfColor(fontColors['name']!),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              if (showCode)
+                                pw.Positioned(
+                                  left: codeX * cardW,
+                                  top: codeY * cardH,
+                                  child: pw.Text(
+                                    code,
+                                    style: pw.TextStyle(
+                                      fontSize: (fontSizes['code']! * scaleFactor).clamp(6.5, 26.0),
+                                      fontWeight: pw.FontWeight.bold,
+                                      color: _toPdfColor(fontColors['code']!),
+                                    ),
+                                  ),
+                                ),
+                              if (showPass && passwordMode != 'none' && pass.isNotEmpty)
+                                pw.Positioned(
+                                  left: passX * cardW,
+                                  top: passY * cardH,
+                                  child: pw.Text(
+                                    'Pass: $pass',
+                                    style: pw.TextStyle(
+                                      fontSize: (fontSizes['pass']! * scaleFactor).clamp(5.0, 20.0),
+                                      fontWeight: pw.FontWeight.bold,
+                                      color: _toPdfColor(fontColors['pass']!),
+                                    ),
+                                  ),
+                                ),
+                              if (showTime && durVal > 0)
+                                pw.Positioned(
+                                  left: timeX * cardW,
+                                  top: timeY * cardH,
+                                  child: pw.Directionality(
+                                    textDirection: pw.TextDirection.rtl,
+                                    child: pw.Text(
+                                      '$durVal $durLabel',
+                                      style: pw.TextStyle(
+                                        fontSize: (fontSizes['time']! * scaleFactor).clamp(5.0, 18.0),
+                                        fontWeight: pw.FontWeight.bold,
+                                        color: _toPdfColor(fontColors['time']!),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              if (showData && sizeVal > 0)
+                                pw.Positioned(
+                                  left: dataX * cardW,
+                                  top: dataY * cardH,
+                                  child: pw.Directionality(
+                                    textDirection: pw.TextDirection.rtl,
+                                    child: pw.Text(
+                                      '$sizeVal $sizeLabel',
+                                      style: pw.TextStyle(
+                                        fontSize: (fontSizes['data']! * scaleFactor).clamp(5.0, 18.0),
+                                        fontWeight: pw.FontWeight.bold,
+                                        color: _toPdfColor(fontColors['data']!),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
                           ),
-                        ),
-                      if (showPass && passwordMode != 'none')
-                        pw.Positioned(
-                          left: passX * cardW,
-                          top: passY * cardH,
-                          child: pw.Text(
-                            'Pass: $code',
-                            style: pw.TextStyle(
-                              fontSize: (fontSizes['pass']! * 0.65),
-                              color: _toPdfColor(fontColors['pass']!),
-                            ),
-                          ),
-                        ),
-                      if (showTime && durVal > 0)
-                        pw.Positioned(
-                          left: timeX * cardW,
-                          top: timeY * cardH,
-                          child: pw.Text(
-                            '$durVal $durLabel',
-                            style: pw.TextStyle(
-                              fontSize: (fontSizes['time']! * 0.65),
-                              color: _toPdfColor(fontColors['time']!),
-                            ),
-                          ),
-                        ),
-                      if (showData && sizeVal > 0)
-                        pw.Positioned(
-                          left: dataX * cardW,
-                          top: dataY * cardH,
-                          child: pw.Text(
-                            'Download: $sizeVal $sizeLabel',
-                            style: pw.TextStyle(
-                              fontSize: (fontSizes['data']! * 0.65),
-                              color: _toPdfColor(fontColors['data']!),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                );
-              }).toList(),
-            ),
+                        );
+                      }),
+                    ),
+                  );
+                }),
+              );
+            },
           ),
         );
       }
 
       final bytes = await pdf.save();
+
+      // حفظ ملف PDF تلقائياً في سجل الملفات السابقة
+      await _savePdfToHistory(
+        bytes: bytes,
+        codes: generatedCards.map((e) => e['code']!).toList(),
+        durVal: durVal,
+        durLabel: durLabel,
+        sizeVal: sizeVal,
+        sizeLabel: sizeLabel,
+      );
+
       await Printing.layoutPdf(onLayout: (_) async => bytes);
-      setState(() { generating = false; status = 'تم إنشاء وطباعة $count كرت بنجاح'; });
+      if (mounted) {
+        setState(() {
+          generating = false;
+          status = 'تم إنشاء وحفظ $count كرت بنجاح في الملفات السابقة';
+        });
+      }
     } catch (e) {
-      setState(() { generating = false; status = 'خطأ: $e'; });
+      if (mounted) setState(() { generating = false; status = 'خطأ: $e'; });
     }
+  }
+
+  Future<void> _savePdfToHistory({
+    required Uint8List bytes,
+    required List<String> codes,
+    required int durVal,
+    required String durLabel,
+    required int sizeVal,
+    required String sizeLabel,
+  }) async {
+    final now = DateTime.now();
+    final dateStr =
+        '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')} ${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
+    final netName = networkCtrl.text.trim().isEmpty ? 'VISATIK' : networkCtrl.text.trim();
+    final title = '$netName | ${sizeVal}$sizeLabel | ${durVal}$durLabel (${codes.length} كرت)';
+
+    final histDir = Directory('${Directory.systemTemp.parent.path}/visatik_pdfs');
+    if (!histDir.existsSync()) histDir.createSync(recursive: true);
+
+    final id = now.millisecondsSinceEpoch.toString();
+    final filePath = '${histDir.path}/batch_$id.pdf';
+    await File(filePath).writeAsBytes(bytes);
+
+    final batch = SavedPdfBatch(
+      id: id,
+      title: title,
+      filePath: filePath,
+      dateStr: dateStr,
+      codes: codes,
+    );
+
+    final prefs = await SharedPreferences.getInstance();
+    final existing = prefs.getStringList('saved_pdf_batches') ?? [];
+    existing.insert(0, jsonEncode(batch.toJson()));
+    await prefs.setStringList('saved_pdf_batches', existing);
+  }
+
+  void _openTemplateStore() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: const Color(0xFFF3F2F7),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setModalState) {
+            return Directionality(
+              textDirection: TextDirection.rtl,
+              child: SizedBox(
+                height: MediaQuery.of(context).size.height * 0.78,
+                child: Column(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: const BoxDecoration(
+                        color: Color(0xFF6A4C93),
+                        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text('🛒 متجر القوالب والخلفيات', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
+                          IconButton(
+                            icon: const Icon(Icons.close, color: Colors.white),
+                            onPressed: () => Navigator.pop(ctx),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Expanded(
+                      child: ListView(
+                        padding: const EdgeInsets.all(12),
+                        children: [
+                          const Text('1. قوالب جاهزة مدمجة (8 تصاميم):', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Color(0xFF6A4C93))),
+                          const SizedBox(height: 8),
+                          GridView.builder(
+                            shrinkWrap: true,
+                            physics: const NeverScrollableScrollPhysics(),
+                            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                              crossAxisCount: 2,
+                              childAspectRatio: 2.1,
+                              crossAxisSpacing: 8,
+                              mainAxisSpacing: 8,
+                            ),
+                            itemCount: builtInTemplates.length,
+                            itemBuilder: (_, i) {
+                              final t = builtInTemplates[i];
+                              final isSel = selectedTemplateType == 'builtin' && selectedBuiltinIndex == i;
+                              return GestureDetector(
+                                onTap: () async {
+                                  setState(() {
+                                    selectedTemplateType = 'builtin';
+                                    selectedBuiltinIndex = i;
+                                  });
+                                  setModalState(() {});
+                                  await _saveTemplateSelection();
+                                },
+                                child: Container(
+                                  decoration: BoxDecoration(
+                                    gradient: LinearGradient(colors: [t.c1, t.c2]),
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(
+                                      color: isSel ? const Color(0xFF2E9E5B) : t.border,
+                                      width: isSel ? 3 : 1.5,
+                                    ),
+                                  ),
+                                  child: Stack(
+                                    children: [
+                                      Center(
+                                        child: Text(
+                                          t.name,
+                                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.black87),
+                                        ),
+                                      ),
+                                      if (isSel)
+                                        const Positioned(
+                                          top: 6,
+                                          left: 6,
+                                          child: CircleAvatar(
+                                            radius: 11,
+                                            backgroundColor: Color(0xFF2E9E5B),
+                                            child: Icon(Icons.check, size: 14, color: Colors.white),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                          const SizedBox(height: 18),
+                          const Text('2. قوالبك الخاصة من الاستوديو (12 خانة دائمة):', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Color(0xFF6A4C93))),
+                          const SizedBox(height: 4),
+                          const Text('اضغط على أي مربع فاضي لرفع صورة وحفظها ثابتة في التطبيق، أو اضغط مطولاً لتغييرها', style: TextStyle(fontSize: 12, color: Colors.black54)),
+                          const SizedBox(height: 8),
+                          GridView.builder(
+                            shrinkWrap: true,
+                            physics: const NeverScrollableScrollPhysics(),
+                            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                              crossAxisCount: 3,
+                              childAspectRatio: 1.4,
+                              crossAxisSpacing: 8,
+                              mainAxisSpacing: 8,
+                            ),
+                            itemCount: 12,
+                            itemBuilder: (_, i) {
+                              final path = customTemplatePaths[i];
+                              final hasImg = path != null && File(path).existsSync();
+                              final isSel = selectedTemplateType == 'custom' && selectedCustomSlot == i;
+                              return GestureDetector(
+                                onTap: () async {
+                                  if (!hasImg) {
+                                    await _uploadCustomSlot(i);
+                                    setModalState(() {});
+                                  } else {
+                                    setState(() {
+                                      selectedTemplateType = 'custom';
+                                      selectedCustomSlot = i;
+                                    });
+                                    setModalState(() {});
+                                    await _saveTemplateSelection();
+                                  }
+                                },
+                                onLongPress: () async {
+                                  await _uploadCustomSlot(i);
+                                  setModalState(() {});
+                                },
+                                child: Container(
+                                  decoration: BoxDecoration(
+                                    color: Colors.white,
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(
+                                      color: isSel ? const Color(0xFF2E9E5B) : Colors.grey.shade400,
+                                      width: isSel ? 3 : 1.2,
+                                    ),
+                                  ),
+                                  child: ClipRRect(
+                                    borderRadius: BorderRadius.circular(10),
+                                    child: hasImg
+                                        ? Stack(
+                                            fit: StackFit.expand,
+                                            children: [
+                                              Image.file(File(path), fit: BoxFit.cover),
+                                              if (isSel)
+                                                const Positioned(
+                                                  top: 4,
+                                                  left: 4,
+                                                  child: CircleAvatar(
+                                                    radius: 11,
+                                                    backgroundColor: Color(0xFF2E9E5B),
+                                                    child: Icon(Icons.check, size: 14, color: Colors.white),
+                                                  ),
+                                                ),
+                                            ],
+                                          )
+                                        : Column(
+                                            mainAxisAlignment: MainAxisAlignment.center,
+                                            children: [
+                                              Icon(Icons.add_photo_alternate_outlined, color: Colors.grey.shade600, size: 26),
+                                              const SizedBox(height: 2),
+                                              Text('خانة ${i + 1}', style: TextStyle(fontSize: 11, color: Colors.grey.shade700)),
+                                            ],
+                                          ),
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
   }
 
   @override
@@ -1622,6 +2152,7 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
     networkCtrl.dispose();
     countCtrl.dispose();
     codeLenCtrl.dispose();
+    passLenCtrl.dispose();
     durationCtrl.dispose();
     sizeCtrl.dispose();
     batchCtrl.dispose();
@@ -1637,7 +2168,7 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
       case 'code': return 'الكود';
       case 'pass': return 'كلمة السر';
       case 'time': return 'مدة الكرت';
-      case 'data': return 'الحجم / الملاحظات';
+      case 'data': return 'الحجم (الجيجات)';
       default: return '';
     }
   }
@@ -1648,6 +2179,23 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
 
     final durLabel = durationUnit == 'h' ? 'ساعة' : 'يوم';
     final sizeLabel = sizeUnit == 'G' ? 'قيقا' : 'ميقا';
+
+    // حساب نسبة أبعاد الكرت الفعلية في صفحة A4 لتطابق المعاينة 100%
+    final int cols = (int.tryParse(colsCtrl.text.trim()) ?? 4).clamp(1, 10);
+    final int rows = (int.tryParse(rowsCtrl.text.trim()) ?? 10).clamp(1, 30);
+    const double usableW = 595.28 - 28.0;
+    const double usableH = 841.89 - 28.0;
+    final double cardW = (usableW - (4.0 * (cols - 1))) / cols;
+    final double cardH = (usableH - (4.0 * (rows - 1))) / rows;
+    final double exactAspectRatio = (cardW / cardH).clamp(0.8, 3.2);
+
+    final activeBuiltIn = builtInTemplates[selectedBuiltinIndex];
+    final String? activeCustomPath = (selectedTemplateType == 'custom' && selectedCustomSlot >= 0)
+        ? customTemplatePaths[selectedCustomSlot]
+        : null;
+    final String currentTplName = activeCustomPath != null
+        ? 'قالب خاص #${selectedCustomSlot + 1}'
+        : activeBuiltIn.name;
 
     return Directionality(
       textDirection: TextDirection.rtl,
@@ -1663,49 +2211,59 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
         body: ListView(
           padding: const EdgeInsets.all(12),
           children: [
-            // 1. بطاقة المعاينة التفاعلية (Drag & Drop)
-            Container(
-              height: 195,
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: Colors.black87, width: 1.5),
-                boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.06), blurRadius: 8, offset: const Offset(0, 3))],
-              ),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(14),
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    previewW = constraints.maxWidth;
-                    previewH = constraints.maxHeight;
-                    return Stack(
-                      children: [
-                        Positioned.fill(
-                          child: backgroundPath == null
-                              ? Container(
-                                  decoration: const BoxDecoration(
-                                    gradient: LinearGradient(
-                                      colors: [Color(0xFFFDFBFF), Color(0xFFF4ECFA)],
-                                      begin: Alignment.topCenter,
-                                      end: Alignment.bottomCenter,
+            // 1. بطاقة المعاينة التفاعلية بنفس نسبة مقاس كرت A4 بالضبط
+            Center(
+              child: AspectRatio(
+                aspectRatio: exactAspectRatio,
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: activeBuiltIn.border, width: 1.8),
+                    boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.08), blurRadius: 8, offset: const Offset(0, 3))],
+                  ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        previewW = constraints.maxWidth;
+                        previewH = constraints.maxHeight;
+                        return Stack(
+                          children: [
+                            Positioned.fill(
+                              child: activeCustomPath != null && File(activeCustomPath).existsSync()
+                                  ? Image.file(File(activeCustomPath), fit: BoxFit.cover)
+                                  : Container(
+                                      decoration: BoxDecoration(
+                                        gradient: LinearGradient(
+                                          colors: [activeBuiltIn.c1, activeBuiltIn.c2],
+                                          begin: Alignment.topCenter,
+                                          end: Alignment.bottomCenter,
+                                        ),
+                                      ),
                                     ),
-                                  ),
-                                )
-                              : Image.file(File(backgroundPath!), fit: BoxFit.cover),
-                        ),
-                        if (showName)
-                          _draggable('name', networkCtrl.text, nameX, nameY, (x, y) => setState(() { nameX = x; nameY = y; })),
-                        if (showCode)
-                          _draggable('code', '${prefixCtrl.text}33703722', codeX, codeY, (x, y) => setState(() { codeX = x; codeY = y; })),
-                        if (showPass)
-                          _draggable('pass', 'Pass: 1234', passX, passY, (x, y) => setState(() { passX = x; passY = y; })),
-                        if (showTime)
-                          _draggable('time', '${durationCtrl.text} $durLabel', timeX, timeY, (x, y) => setState(() { timeX = x; timeY = y; })),
-                        if (showData)
-                          _draggable('data', 'التحميل : ${sizeCtrl.text} $sizeLabel', dataX, dataY, (x, y) => setState(() { dataX = x; dataY = y; })),
-                      ],
-                    );
-                  },
+                            ),
+                            if (showName)
+                              _draggable('name', networkCtrl.text, nameX, nameY, (x, y) => setState(() { nameX = x; nameY = y; })),
+                            if (showCode)
+                              _draggable('code', '${prefixCtrl.text}33703722', codeX, codeY, (x, y) => setState(() { codeX = x; codeY = y; })),
+                            if (showPass && passwordMode != 'none')
+                              _draggable(
+                                'pass',
+                                passwordMode == 'same' ? 'Pass: ${prefixCtrl.text}33703722' : 'Pass: 849201',
+                                passX,
+                                passY,
+                                (x, y) => setState(() { passX = x; passY = y; }),
+                              ),
+                            if (showTime)
+                              _draggable('time', '${durationCtrl.text} $durLabel', timeX, timeY, (x, y) => setState(() { timeX = x; timeY = y; })),
+                            if (showData)
+                              _draggable('data', '${sizeCtrl.text} $sizeLabel', dataX, dataY, (x, y) => setState(() { dataX = x; dataY = y; })),
+                          ],
+                        );
+                      },
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -1715,15 +2273,15 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
             ),
             const SizedBox(height: 10),
 
-            // 2. زر اختيار القالب / الخلفية
+            // 2. زر متجر القوالب
             ElevatedButton.icon(
-              onPressed: _pickImage,
-              icon: const Icon(Icons.wallpaper, size: 20),
-              label: Text(backgroundPath == null ? 'اختيار خلفية / قالب للكرت' : 'تم اختيار خلفية (اضغط للتغيير)', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+              onPressed: _openTemplateStore,
+              icon: const Icon(Icons.storefront, size: 22),
+              label: Text('متجر القوالب (الحالي: $currentTplName)', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
               style: ElevatedButton.styleFrom(
                 backgroundColor: const Color(0xFF7B5EA7),
                 foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(vertical: 12),
+                padding: const EdgeInsets.symmetric(vertical: 13),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               ),
             ),
@@ -1751,7 +2309,7 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
                             constraints: const BoxConstraints(),
                             padding: EdgeInsets.zero,
                             onPressed: () => setState(() {
-                              fontSizes[selectedElement] = (fontSizes[selectedElement]! - 1).clamp(8.0, 32.0);
+                              fontSizes[selectedElement] = (fontSizes[selectedElement]! - 1).clamp(7.0, 32.0);
                             }),
                           ),
                           Padding(
@@ -1763,7 +2321,7 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
                             constraints: const BoxConstraints(),
                             padding: EdgeInsets.zero,
                             onPressed: () => setState(() {
-                              fontSizes[selectedElement] = (fontSizes[selectedElement]! + 1).clamp(8.0, 32.0);
+                              fontSizes[selectedElement] = (fontSizes[selectedElement]! + 1).clamp(7.0, 32.0);
                             }),
                           ),
                         ],
@@ -1777,7 +2335,7 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
                       _colorDot(Colors.black),
                       _colorDot(Colors.blue.shade800),
                       _colorDot(Colors.red.shade800),
-                      _colorDot(Colors.green.shade800),
+                      _colorDot(Colors.green.shade900),
                       _colorDot(const Color(0xFF6A4C93)),
                     ],
                   ),
@@ -1799,7 +2357,7 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
               ),
             ),
             _visatikRow(
-              label: 'عدد أرقام الكود',
+              label: 'عدد أرقام اسم المستخدم',
               child: TextField(
                 controller: codeLenCtrl,
                 textAlign: TextAlign.center,
@@ -1809,14 +2367,15 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
               ),
             ),
             _visatikRow(
-              label: 'كلمة السر',
+              label: 'نظام كلمة السر',
               child: DropdownButtonHideUnderline(
                 child: DropdownButton<String>(
                   value: passwordMode,
                   isExpanded: true,
                   items: const [
-                    DropdownMenuItem(value: 'none', child: Center(child: Text('بدون (كود فقط)', style: TextStyle(fontWeight: FontWeight.bold)))),
-                    DropdownMenuItem(value: 'same', child: Center(child: Text('نفس الكود', style: TextStyle(fontWeight: FontWeight.bold)))),
+                    DropdownMenuItem(value: 'none', child: Center(child: Text('بدون باسورد', style: TextStyle(fontWeight: FontWeight.bold)))),
+                    DropdownMenuItem(value: 'same', child: Center(child: Text('اسم المستخدم وكلمة المرور متساويات', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)))),
+                    DropdownMenuItem(value: 'different', child: Center(child: Text('بباسورد مختلف', style: TextStyle(fontWeight: FontWeight.bold)))),
                   ],
                   onChanged: (v) => setState(() {
                     passwordMode = v ?? 'none';
@@ -1825,6 +2384,17 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
                 ),
               ),
             ),
+            if (passwordMode == 'different')
+              _visatikRow(
+                label: 'عدد أرقام كلمة السر',
+                child: TextField(
+                  controller: passLenCtrl,
+                  textAlign: TextAlign.center,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(border: InputBorder.none, isDense: true),
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+              ),
             _visatikRow(
               label: 'عدد الكروت',
               child: TextField(
@@ -1917,10 +2487,49 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
               ),
             ),
 
+            // خيار الربط بأول ماك (@bent.vst / @nobent.vst)
+            GestureDetector(
+              onTap: () => setState(() => bindMac = !bindMac),
+              child: Container(
+                margin: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                decoration: BoxDecoration(
+                  color: bindMac ? const Color(0xFFE8F5E9) : const Color(0xFFFFF8E1),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: bindMac ? const Color(0xFF2E9E5B) : const Color(0xFFE6B800), width: 1.5),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(bindMac ? Icons.lock : Icons.lock_open, color: bindMac ? const Color(0xFF2E9E5B) : Colors.orange.shade800),
+                        const SizedBox(width: 8),
+                        Text(
+                          bindMac ? 'ربط بأول ماك - مفعل (bent.vst)' : 'ربط بأول ماك - عدم الربط (nobent.vst)',
+                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                        ),
+                      ],
+                    ),
+                    Container(
+                      width: 28,
+                      height: 28,
+                      decoration: BoxDecoration(
+                        color: bindMac ? const Color(0xFF2E9E5B) : Colors.white,
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(color: Colors.grey.shade400),
+                      ),
+                      child: Icon(Icons.check, size: 18, color: bindMac ? Colors.white : Colors.transparent),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+
             // 5. تقسيم صفحة A4 (الأعمدة والصفوف)
             const Padding(
-              padding: EdgeInsets.symmetric(vertical: 8),
-              child: Text('بيانات الصفحة (توزيع A4):', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Color(0xFF6A4C93))),
+              padding: EdgeInsets.symmetric(vertical: 6),
+              child: Text('بيانات الصفحة (توزيع A4 - يدعم حتى 5×20 وأكثر):', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xFF6A4C93))),
             ),
             Row(
               children: [
@@ -1931,6 +2540,7 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
                       controller: colsCtrl,
                       textAlign: TextAlign.center,
                       keyboardType: TextInputType.number,
+                      onChanged: (_) => setState(() {}),
                       decoration: const InputDecoration(border: InputBorder.none, isDense: true),
                       style: const TextStyle(fontWeight: FontWeight.bold),
                     ),
@@ -1944,6 +2554,7 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
                       controller: rowsCtrl,
                       textAlign: TextAlign.center,
                       keyboardType: TextInputType.number,
+                      onChanged: (_) => setState(() {}),
                       decoration: const InputDecoration(border: InputBorder.none, isDense: true),
                       style: const TextStyle(fontWeight: FontWeight.bold),
                     ),
@@ -1954,8 +2565,8 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
 
             // 6. مفاتيح إظهار وإخفاء العناصر على الكرت
             const Padding(
-              padding: EdgeInsets.symmetric(vertical: 8),
-              child: Text('عناصر الكرت الظاهرة:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Color(0xFF6A4C93))),
+              padding: EdgeInsets.symmetric(vertical: 6),
+              child: Text('عناصر الكرت الظاهرة:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xFF6A4C93))),
             ),
             _toggleRow(
               label: 'اسم الشبكة',
@@ -1976,10 +2587,10 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
               child: Center(child: Text('${durationCtrl.text} $durLabel', style: const TextStyle(fontWeight: FontWeight.bold))),
             ),
             _toggleRow(
-              label: 'الحجم / التحميل',
+              label: 'الحجم (الجيجا)',
               value: showData,
               onChanged: (v) => setState(() => showData = v),
-              child: Center(child: Text('التحميل : ${sizeCtrl.text} $sizeLabel', style: const TextStyle(fontWeight: FontWeight.bold))),
+              child: Center(child: Text('${sizeCtrl.text} $sizeLabel', style: const TextStyle(fontWeight: FontWeight.bold))),
             ),
             _toggleRow(
               label: 'الكود',
@@ -1990,15 +2601,15 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
 
             const SizedBox(height: 16),
 
-            // 7. أزرار الطباعة والرجوع
+            // 7. أزرار حفظ وطباعة + الملفات السابقة
             Row(
               children: [
                 Expanded(
-                  flex: 2,
+                  flex: 3,
                   child: ElevatedButton.icon(
                     onPressed: generating ? null : _createAndPrint,
                     icon: const Icon(Icons.print),
-                    label: Text(generating ? 'جاري الإنشاء...' : 'حفظ وطباعة PDF', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                    label: Text(generating ? 'جاري الإنشاء...' : 'حفظ وطباعة PDF', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: const Color(0xFF2E9E5B),
                       foregroundColor: Colors.white,
@@ -2007,12 +2618,15 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
                     ),
                   ),
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: 8),
                 Expanded(
+                  flex: 2,
                   child: ElevatedButton.icon(
-                    onPressed: () => Navigator.pop(context),
-                    icon: const Icon(Icons.arrow_forward),
-                    label: const Text('رجوع', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+                    onPressed: () {
+                      Navigator.push(context, MaterialPageRoute(builder: (_) => const PreviousFilesScreen()));
+                    },
+                    icon: const Icon(Icons.folder_copy),
+                    label: const Text('الملفات السابقة', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: const Color(0xFF6A4C93),
                       foregroundColor: Colors.white,
@@ -2067,7 +2681,7 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
         children: [
           Expanded(
             flex: 2,
-            child: Text(label, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Colors.black87)),
+            child: Text(label, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.black87)),
           ),
           Expanded(
             flex: 3,
@@ -2100,7 +2714,7 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
         children: [
           Expanded(
             flex: 2,
-            child: Text(label, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Colors.black87)),
+            child: Text(label, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.black87)),
           ),
           Expanded(
             flex: 3,
@@ -2147,7 +2761,7 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
           onUpdate(nx.clamp(0.0, 0.85), ny.clamp(0.0, 0.85));
         },
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
           decoration: BoxDecoration(
             color: isSelected ? const Color(0xFFFFF8E1).withOpacity(0.85) : Colors.transparent,
             border: isSelected ? Border.all(color: const Color(0xFFE6B800), width: 1.5) : null,
@@ -2166,3 +2780,148 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
     );
   }
 }
+
+// ==========================================
+// شاشة الملفات السابقة (طباعة + مشاركة + حذف من السجل أو الراوتر)
+// ==========================================
+class PreviousFilesScreen extends StatefulWidget {
+  const PreviousFilesScreen({super.key});
+  @override
+  State<PreviousFilesScreen> createState() => _PreviousFilesScreenState();
+}
+
+class _PreviousFilesScreenState extends State<PreviousFilesScreen> {
+  List<SavedPdfBatch> batches = [];
+  bool busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadBatches();
+  }
+
+  Future<void> _loadBatches() async {
+    final prefs = await SharedPreferences.getInstance();
+    final list = prefs.getStringList('saved_pdf_batches') ?? [];
+    if (mounted) {
+      setState(() {
+        batches = list.map((e) => SavedPdfBatch.fromJson(jsonDecode(e))).toList();
+      });
+    }
+  }
+
+  Future<void> _deleteFromHistoryOnly(int index) async {
+    final item = batches[index];
+    final f = File(item.filePath);
+    if (f.existsSync()) {
+      try { await f.delete(); } catch (_) {}
+    }
+    batches.removeAt(index);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList('saved_pdf_batches', batches.map((e) => jsonEncode(e.toJson())).toList());
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _deleteFromRouterAndHistory(int index) async {
+    final item = batches[index];
+    setState(() => busy = true);
+    try {
+      final deletedCount = await MtApi.instance.deleteUsersByNames(item.codes);
+      await _deleteFromHistoryOnly(index);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('تم مسح $deletedCount كرت من الراوتر ومن السجل بنجاح'), backgroundColor: Colors.green),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('خطأ أثناء الحذف من الراوتر: $e'), backgroundColor: Colors.red),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  void _showBatchActions(int index) {
+    final item = batches[index];
+    showModalBottomSheet(
+      context: context,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
+      builder: (ctx) {
+        return Directionality(
+          textDirection: TextDirection.rtl,
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(item.title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                Text(item.dateStr, style: const TextStyle(color: Colors.grey, fontSize: 12)),
+                const Divider(height: 20),
+                ListTile(
+                  leading: const Icon(Icons.print, color: Color(0xFF2E9E5B)),
+                  title: const Text('فتح ومعاينة / طباعة PDF', style: TextStyle(fontWeight: FontWeight.bold)),
+                  onTap: () async {
+                    Navigator.pop(ctx);
+                    final f = File(item.filePath);
+                    if (f.existsSync()) {
+                      final bytes = await f.readAsBytes();
+                      await Printing.layoutPdf(onLayout: (_) async => bytes);
+                    } else {
+                      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('ملف PDF غير موجود')));
+                    }
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.share, color: Colors.blue),
+                  title: const Text('مشاركة الملف (واتساب / تليجرام)', style: TextStyle(fontWeight: FontWeight.bold)),
+                  onTap: () async {
+                    Navigator.pop(ctx);
+                    final f = File(item.filePath);
+                    if (f.existsSync()) {
+                      final bytes = await f.readAsBytes();
+                      await Printing.sharePdf(bytes: bytes, filename: '${item.title}.pdf');
+                    }
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.delete_outline, color: Colors.orange),
+                  title: const Text('حذف من السجل فقط (تبقى في الراوتر)', style: TextStyle(fontWeight: FontWeight.bold)),
+                  onTap: () async {
+                    Navigator.pop(ctx);
+                    await _deleteFromHistoryOnly(index);
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.delete_forever, color: Colors.red),
+                  title: const Text('مسح الكروت من الراوتر نهائياً + السجل', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.red)),
+                  onTap: () async {
+                    Navigator.pop(ctx);
+                    await _deleteFromRouterAndHistory(index);
+                  },
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Scaffold(
+        backgroundColor: const Color(0xFFF3F2F7),
+        appBar: AppBar(
+          title: const Text('الملفات السابقة (PDF)', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+          backgroundColor: const Color(0xFF6A4C93),
+          iconTheme: const IconThemeData(color: Colors.white),
+        ),
+        body: busy
+            ? const Center(child: CircularProgressIndicator())
+            : batches.isEmpty
+                ? const Center(child: Text('لا توجد ملفات مطبوعة سابقة بعد', style: TextStyle(fontSize: 16, color: Colors.black54)))
