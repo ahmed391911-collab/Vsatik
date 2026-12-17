@@ -2921,7 +2921,33 @@ class _PreviousFilesScreenState extends State<PreviousFilesScreen> {
           backgroundColor: const Color(0xFF6A4C93),
           iconTheme: const IconThemeData(color: Colors.white),
         ),
-        body: busy
+                body: busy
             ? const Center(child: CircularProgressIndicator())
             : batches.isEmpty
-                ? const Center(child: Text('لا توجد ملفات مطبوعة سابقة بعد', style: TextStyle(fontSize: 16, color: Colors.black54)))
+                ? const Center(
+                    child: Text(
+                      'لا توجد ملفات مطبوعة سابقة بعد',
+                      style: TextStyle(fontSize: 16, color: Colors.black54),
+                    ),
+                  )
+                : ListView.builder(
+                    itemCount: batches.length,
+                    itemBuilder: (context, index) {
+                      final batch = batches[index];
+                      return Card(
+                        margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                        child: ListTile(
+                          leading: const Icon(Icons.picture_as_pdf, color: Color(0xFF6A4C93)),
+                          title: Text('$batch'),
+                          trailing: IconButton(
+                            icon: const Icon(Icons.delete, color: Colors.red),
+                            onPressed: () => _showDeleteDialog(index),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+      ),
+    );
+  }
+}
