@@ -278,7 +278,7 @@ class MtApi {
   Future<List<Map<String, String>>> getProfiles() async {
     if (!connected) throw const MtException('Not connected');
     return _sendCommand('/ip/hotspot/user/profile/print', args: {
-      '.proplist': 'name,rate-limit,shared-users',
+      '.proplist': '.id,name,rate-limit,shared-users',
     });
   }
 
@@ -286,14 +286,14 @@ class MtApi {
     if (!connected) throw const MtException('Not connected');
     return _sendCommand('/ip/hotspot/user/print', args: {
       '.proplist':
-          'name,password,profile,comment,disabled,bytes-in,bytes-out,limit-bytes-total,limit-uptime',
+          '.id,name,password,profile,email,comment,disabled,bytes-in,bytes-out,limit-bytes-total,limit-uptime',
     });
   }
 
   Future<List<Map<String, String>>> getActiveUsers() async {
     if (!connected) throw const MtException('Not connected');
     return _sendCommand('/ip/hotspot/active/print', args: {
-      '.proplist': 'user',
+      '.proplist': '.id,user',
     });
   }
 
@@ -314,7 +314,45 @@ class MtApi {
   }
 
   Future<void> deleteUser(String id) async {
+    if (id.isEmpty) throw const MtException('Invalid user ID');
     await _sendCommand('/ip/hotspot/user/remove', args: {'.id': id});
+  }
+
+  Future<int> deleteUsersBulk(
+    List<String> ids, {
+    void Function(int completed, int total)? onProgress,
+  }) async {
+    if (!connected) throw const MtException('Not connected');
+    int completed = 0;
+    final validIds = ids.where((id) => id.isNotEmpty).toList();
+    for (int i = 0; i < validIds.length; i++) {
+      try {
+        await _sendCommand('/ip/hotspot/user/remove', args: {'.id': validIds[i]});
+        completed++;
+      } catch (_) {}
+      if ((i + 1) % 20 == 0) {
+        onProgress?.call(completed, validIds.length);
+        await Future.delayed(const Duration(milliseconds: 15));
+      }
+    }
+    onProgress?.call(completed, validIds.length);
+    return completed;
+  }
+
+  Future<int> deleteUsersByNames(List<String> names) async {
+    if (!connected) throw const MtException('Not connected');
+    if (names.isEmpty) return 0;
+    final targetSet = names.toSet();
+    final allUsers = await getUsers();
+    final idsToDelete = <String>[];
+    for (final u in allUsers) {
+      final name = u['name'];
+      final id = u['.id'];
+      if (name != null && id != null && targetSet.contains(name)) {
+        idsToDelete.add(id);
+      }
+    }
+    return deleteUsersBulk(idsToDelete);
   }
 
   Future<void> resetUserCounters(String id) async {
