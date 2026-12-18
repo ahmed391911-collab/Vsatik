@@ -183,7 +183,6 @@ class MtApi {
     connected = false;
   }
 
-  // اتصال داخلي مباشر بدون المرور على الـ queue (يُستخدم في login وفي إعادة الاتصال التلقائي)
   Future<void> _connectAndAuth(String host, String user, String pass) async {
     _dropSocketOnly();
     _socket = await Socket.connect(
@@ -276,7 +275,6 @@ class MtApi {
     List<String> queries = const [],
   }) {
     final job = _queue.then((_) async {
-      // إعادة الاتصال تلقائياً إذا انقطع السوكيت
       if ((_socket == null || !connected) &&
           !_manualDisconnect &&
           _lastHost != null &&
@@ -292,7 +290,6 @@ class MtApi {
       try {
         return await _rawWriteAndWait(path, args: args, queries: queries);
       } catch (e) {
-        // إذا سقط الاتصال فجأة أثناء تنفيذ الأمر، أعد الاتصال وحاول مرة ثانية فوراً
         if (!_manualDisconnect &&
             _lastHost != null &&
             _lastUser != null &&
@@ -318,7 +315,6 @@ class MtApi {
 
       await _connectAndAuth(host, user, pass);
 
-      // نبض سريع كل 15 ثانية لإبقاء الاتصال حياً وإعادة اتصاله فوراً إذا سقط
       _heartbeat?.cancel();
       _heartbeat = Timer.periodic(const Duration(seconds: 15), (timer) async {
         if (_manualDisconnect) return;
@@ -546,4 +542,108 @@ class MtApi {
   }
 
   void disconnect() => close();
+
+  // =========================================================
+  // [جديد] الصلاحيات: Profiles On-Login + Scripts + Schedulers
+  // =========================================================
+
+  Future<List<Map<String, String>>> getProfilesWithOnLogin() async {
+    return _sendCommand('/ip/hotspot/user/profile/print', args: {
+      '.proplist': '.id,name,rate-limit,shared-users,on-login',
+    });
+  }
+
+  Future<void> setProfileOnLogin(String id, String onLogin) async {
+    await _sendCommand('/ip/hotspot/user/profile/set', args: {
+      '.id': id,
+      'on-login': onLogin,
+    });
+  }
+
+  Future<List<Map<String, String>>> getScripts() async {
+    return _sendCommand('/system/script/print', args: {
+      '.proplist': '.id,name,source',
+    });
+  }
+
+  Future<String?> getScriptIdByName(String name) async {
+    final scripts = await getScripts();
+    for (final s in scripts) {
+      if (s['name'] == name) return s['.id'];
+    }
+    return null;
+  }
+
+  Future<void> addOrUpdateScript(
+    String name,
+    String source, {
+    String? comment,
+  }) async {
+    final existing = await getScriptIdByName(name);
+    if (existing != null) {
+      await _sendCommand('/system/script/remove', args: {'.id': existing});
+    }
+    final args = <String, String>{
+      'name': name,
+      'source': source,
+      'policy': 'read,write,test',
+    };
+    if (comment != null && comment.isNotEmpty) {
+      args['comment'] = comment;
+    }
+    await _sendCommand('/system/script/add', args: args);
+  }
+
+  Future<void> removeScriptByName(String name) async {
+    final id = await getScriptIdByName(name);
+    if (id != null) {
+      await _sendCommand('/system/script/remove', args: {'.id': id});
+    }
+  }
+
+  Future<List<Map<String, String>>> getSchedulers() async {
+    return _sendCommand('/system/scheduler/print', args: {
+      '.proplist': '.id,name,interval,on-event',
+    });
+  }
+
+  Future<String?> getSchedulerIdByName(String name) async {
+    final list = await getSchedulers();
+    for (final s in list) {
+      if (s['name'] == name) return s['.id'];
+    }
+    return null;
+  }
+
+  Future<void> addOrUpdateScheduler(
+    String name,
+    String interval,
+    String onEvent, {
+    String? startTime,
+    String? comment,
+  }) async {
+    final existing = await getSchedulerIdByName(name);
+    if (existing != null) {
+      await _sendCommand('/system/scheduler/remove', args: {'.id': existing});
+    }
+    final args = <String, String>{
+      'name': name,
+      'interval': interval,
+      'on-event': onEvent,
+    };
+    if (startTime != null && startTime.isNotEmpty) {
+      args['start-time'] = startTime;
+    }
+    if (comment != null && comment.isNotEmpty) {
+      args['comment'] = comment;
+    }
+    await _sendCommand('/system/scheduler/add', args: args);
+  }
+
+  Future<void> removeSchedulerByName(String name) async {
+    final id = await getSchedulerIdByName(name);
+    if (id != null) {
+      await _sendCommand('/system/scheduler/remove', args: {'.id': id});
+    }
+  }
 }
