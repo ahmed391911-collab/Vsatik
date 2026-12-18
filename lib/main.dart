@@ -10,6 +10,8 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import 'mikrotik.dart';
+import 'screens.dart';
+import 'permissions_screen.dart';
 
 void main() {
   runApp(const MyApp());
@@ -325,7 +327,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           _menuItem('✨ طباعة متقدمة', 'المعاينة فوق أفقي - الطباعة تحت طولي - زر الحقن برة', isSpecial: true, onTap: () {
                             Navigator.push(context, MaterialPageRoute(builder: (_) => const AdvancedPrintScreen()));
                           }),
-                          _menuItem('🔐 الصلاحيات', 'تفعيل المراقبة وتنزيل السكربتات'),
+                          _menuItem('🔐 الصلاحيات', 'تفعيل المراقبة وتنزيل السكربتات', onTap: () {
+                            Navigator.push(context, MaterialPageRoute(builder: (_) => const PermissionsScreen()));
+                          }),
                           const SizedBox(height: 20),
                           SizedBox(
                             width: double.infinity, height: 50,
@@ -377,6 +381,75 @@ class _DashboardScreenState extends State<DashboardScreen> {
       ),
     );
   }
+}
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+import 'dart:typed_data';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
+import 'package:printing/printing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'mikrotik.dart';
+
+// ==========================================
+// نماذج القوالب والملفات
+// ==========================================
+class BuiltInTemplate {
+  final String id;
+  final String name;
+  final Color c1;
+  final Color c2;
+  final Color border;
+  final PdfColor pdfC1;
+  final PdfColor pdfC2;
+  final PdfColor pdfBorder;
+
+  const BuiltInTemplate({
+    required this.id,
+    required this.name,
+    required this.c1,
+    required this.c2,
+    required this.border,
+    required this.pdfC1,
+    required this.pdfC2,
+    required this.pdfBorder,
+  });
+}
+
+class SavedPdfBatch {
+  final String id;
+  final String title;
+  final String filePath;
+  final String dateStr;
+  final List<String> codes;
+
+  SavedPdfBatch({
+    required this.id,
+    required this.title,
+    required this.filePath,
+    required this.dateStr,
+    required this.codes,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'filePath': filePath,
+        'dateStr': dateStr,
+        'codes': codes,
+      };
+
+  factory SavedPdfBatch.fromJson(Map<String, dynamic> j) => SavedPdfBatch(
+        id: j['id'] ?? '',
+        title: j['title'] ?? '',
+        filePath: j['filePath'] ?? '',
+        dateStr: j['dateStr'] ?? '',
+        codes: List<String>.from(j['codes'] ?? []),
+      );
 }
 
 // ==========================================
@@ -664,7 +737,6 @@ class _SubscribersScreenState extends State<SubscribersScreen> with SingleTicker
             : TabBarView(
                 controller: _tabController,
                 children: [
-                  // ===== تاب المشتركين =====
                   Column(
                     children: [
                       SingleChildScrollView(
@@ -843,8 +915,6 @@ class _SubscribersScreenState extends State<SubscribersScreen> with SingleTicker
                       ),
                     ],
                   ),
-
-                  // ===== تاب الباقات =====
                   Column(
                     children: [
                       Padding(
@@ -953,8 +1023,9 @@ class _SubscribersScreenState extends State<SubscribersScreen> with SingleTicker
     );
   }
 }
+
 // ==========================================
-// شاشة إنشاء كروت جماعي (سريعة)
+// شاشة إنشاء كروت جماعي (سريعة) - مع إصلاح PDF العربي
 // ==========================================
 class BulkCreateScreen extends StatefulWidget {
   const BulkCreateScreen({super.key});
@@ -1142,18 +1213,17 @@ class _BulkCreateScreenState extends State<BulkCreateScreen> {
     setState(() => createdCards.clear());
   }
 
+  // ✅ إصلاح PDF العربي: PdfGoogleFonts.cairoBold + Directionality
   Future<Uint8List> _buildPdf(List<Map<String, String>> cards) async {
-    pw.Font arabic, latin;
+    pw.Font arabic;
     try {
-      arabic = pw.Font.ttf(await rootBundle.load('assets/fonts/Arabic.ttf'));
-      latin = pw.Font.ttf(await rootBundle.load('assets/fonts/Latin.ttf'));
+      arabic = await PdfGoogleFonts.cairoBold();
     } catch (_) {
       arabic = pw.Font.helvetica();
-      latin = pw.Font.helvetica();
     }
 
     final pdf = pw.Document(
-      theme: pw.ThemeData.withFont(base: arabic, bold: arabic, fontFallback: [latin]),
+      theme: pw.ThemeData.withFont(base: arabic, bold: arabic),
     );
 
     const int cols = 4;
@@ -1177,7 +1247,7 @@ class _BulkCreateScreenState extends State<BulkCreateScreen> {
                       for (int c = 0; c < cols; c++)
                         pw.Expanded(
                           child: (r * cols + c) < part.length
-                              ? _cardWidget(part[r * cols + c], latin)
+                              ? _cardWidget(part[r * cols + c], arabic)
                               : pw.SizedBox(),
                         ),
                     ],
@@ -1191,7 +1261,8 @@ class _BulkCreateScreenState extends State<BulkCreateScreen> {
     return pdf.save();
   }
 
-  pw.Widget _cardWidget(Map<String, String> card, pw.Font latin) {
+  // ✅ إصلاح العرض: Directionality للنص العربي + code LTR
+  pw.Widget _cardWidget(Map<String, String> card, pw.Font font) {
     final code = card['code'] ?? '';
     final password = card['password'] ?? '';
     final network = card['network'] ?? '';
@@ -1209,18 +1280,28 @@ class _BulkCreateScreenState extends State<BulkCreateScreen> {
       child: pw.Column(
         mainAxisAlignment: pw.MainAxisAlignment.spaceEvenly,
         children: [
-          pw.FittedBox(child: pw.Text('$network • $duration • $size', style: const pw.TextStyle(fontSize: 5))),
+          pw.FittedBox(
+            child: pw.Directionality(
+              textDirection: pw.TextDirection.rtl,
+              child: pw.Text('$network • $duration • $size',
+                  style: const pw.TextStyle(fontSize: 5)),
+            ),
+          ),
           pw.Expanded(
             child: pw.Center(
               child: pw.FittedBox(
                 child: pw.Text(code,
                     textDirection: pw.TextDirection.ltr,
-                    style: pw.TextStyle(font: latin, fontSize: 9, fontWeight: pw.FontWeight.bold)),
+                    style: pw.TextStyle(font: font, fontSize: 9, fontWeight: pw.FontWeight.bold)),
               ),
             ),
           ),
           if (showPass)
-            pw.FittedBox(child: pw.Text('PW: $password', style: const pw.TextStyle(fontSize: 5))),
+            pw.FittedBox(
+              child: pw.Text('PW: $password',
+                  textDirection: pw.TextDirection.ltr,
+                  style: const pw.TextStyle(fontSize: 5)),
+            ),
         ],
       ),
     );
@@ -1362,69 +1443,8 @@ class _BulkCreateScreenState extends State<BulkCreateScreen> {
     );
   }
 }
-
 // ==========================================
-// شاشة الطباعة المتقدمة (محدثة بتصميم VISATIK)
-// ==========================================
-// ==========================================
-// نماذج بيانات القوالب والملفات السابقة
-// ==========================================
-class BuiltInTemplate {
-  final String id;
-  final String name;
-  final Color c1;
-  final Color c2;
-  final Color border;
-  final PdfColor pdfC1;
-  final PdfColor pdfC2;
-  final PdfColor pdfBorder;
-
-  const BuiltInTemplate({
-    required this.id,
-    required this.name,
-    required this.c1,
-    required this.c2,
-    required this.border,
-    required this.pdfC1,
-    required this.pdfC2,
-    required this.pdfBorder,
-  });
-}
-
-class SavedPdfBatch {
-  final String id;
-  final String title;
-  final String filePath;
-  final String dateStr;
-  final List<String> codes;
-
-  SavedPdfBatch({
-    required this.id,
-    required this.title,
-    required this.filePath,
-    required this.dateStr,
-    required this.codes,
-  });
-
-  Map<String, dynamic> toJson() => {
-        'id': id,
-        'title': title,
-        'filePath': filePath,
-        'dateStr': dateStr,
-        'codes': codes,
-      };
-
-  factory SavedPdfBatch.fromJson(Map<String, dynamic> j) => SavedPdfBatch(
-        id: j['id'] ?? '',
-        title: j['title'] ?? '',
-        filePath: j['filePath'] ?? '',
-        dateStr: j['dateStr'] ?? '',
-        codes: List<String>.from(j['codes'] ?? []),
-      );
-}
-
-// ==========================================
-// شاشة الطباعة المتقدمة الشاملة
+// شاشة الطباعة المتقدمة
 // ==========================================
 class AdvancedPrintScreen extends StatefulWidget {
   const AdvancedPrintScreen({super.key});
@@ -1447,96 +1467,54 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
   String profile = '';
   String durationUnit = 'h';
   String sizeUnit = 'G';
-  // خيارات كلمة السر: 'none' = بدون باسورد, 'same' = متساويان, 'different' = باسورد مختلف
   String passwordMode = 'none';
   bool bindMac = false;
 
-  // القوالب والخلفيات
-  String selectedTemplateType = 'builtin'; // 'builtin' أو 'custom'
+  String selectedTemplateType = 'builtin';
   int selectedBuiltinIndex = 0;
   int selectedCustomSlot = -1;
   List<String?> customTemplatePaths = List<String?>.filled(12, null);
 
   final List<BuiltInTemplate> builtInTemplates = const [
     BuiltInTemplate(
-      id: 't1',
-      name: 'أبيض وردي نضيف',
-      c1: Color(0xFFFFFFFF),
-      c2: Color(0xFFF6ECF9),
-      border: Color(0xFF6A4C93),
-      pdfC1: PdfColors.white,
-      pdfC2: PdfColor.fromInt(0xFFF6ECF9),
-      pdfBorder: PdfColor.fromInt(0xFF6A4C93),
+      id: 't1', name: 'أبيض وردي نضيف',
+      c1: Color(0xFFFFFFFF), c2: Color(0xFFF6ECF9), border: Color(0xFF6A4C93),
+      pdfC1: PdfColors.white, pdfC2: PdfColor.fromInt(0xFFF6ECF9), pdfBorder: PdfColor.fromInt(0xFF6A4C93),
     ),
     BuiltInTemplate(
-      id: 't2',
-      name: 'ملكي بنفسجي ذهبي',
-      c1: Color(0xFFF3E5F5),
-      c2: Color(0xFFFFF8E1),
-      border: Color(0xFFD4AF37),
-      pdfC1: PdfColor.fromInt(0xFFF3E5F5),
-      pdfC2: PdfColor.fromInt(0xFFFFF8E1),
-      pdfBorder: PdfColor.fromInt(0xFFD4AF37),
+      id: 't2', name: 'ملكي بنفسجي ذهبي',
+      c1: Color(0xFFF3E5F5), c2: Color(0xFFFFF8E1), border: Color(0xFFD4AF37),
+      pdfC1: PdfColor.fromInt(0xFFF3E5F5), pdfC2: PdfColor.fromInt(0xFFFFF8E1), pdfBorder: PdfColor.fromInt(0xFFD4AF37),
     ),
     BuiltInTemplate(
-      id: 't3',
-      name: 'أخضر زمردي فاتح',
-      c1: Color(0xFFE8F5E9),
-      c2: Color(0xFFFFFFFF),
-      border: Color(0xFF2E9E5B),
-      pdfC1: PdfColor.fromInt(0xFFE8F5E9),
-      pdfC2: PdfColors.white,
-      pdfBorder: PdfColor.fromInt(0xFF2E9E5B),
+      id: 't3', name: 'أخضر زمردي فاتح',
+      c1: Color(0xFFE8F5E9), c2: Color(0xFFFFFFFF), border: Color(0xFF2E9E5B),
+      pdfC1: PdfColor.fromInt(0xFFE8F5E9), pdfC2: PdfColors.white, pdfBorder: PdfColor.fromInt(0xFF2E9E5B),
     ),
     BuiltInTemplate(
-      id: 't4',
-      name: 'أزرق سماوي صافي',
-      c1: Color(0xFFE3F2FD),
-      c2: Color(0xFFFFFFFF),
-      border: Color(0xFF1565C0),
-      pdfC1: PdfColor.fromInt(0xFFE3F2FD),
-      pdfC2: PdfColors.white,
-      pdfBorder: PdfColor.fromInt(0xFF1565C0),
+      id: 't4', name: 'أزرق سماوي صافي',
+      c1: Color(0xFFE3F2FD), c2: Color(0xFFFFFFFF), border: Color(0xFF1565C0),
+      pdfC1: PdfColor.fromInt(0xFFE3F2FD), pdfC2: PdfColors.white, pdfBorder: PdfColor.fromInt(0xFF1565C0),
     ),
     BuiltInTemplate(
-      id: 't5',
-      name: 'ذهبي فاخر',
-      c1: Color(0xFFFFFDE7),
-      c2: Color(0xFFFFECB3),
-      border: Color(0xFFB7950B),
-      pdfC1: PdfColor.fromInt(0xFFFFFDE7),
-      pdfC2: PdfColor.fromInt(0xFFFFECB3),
-      pdfBorder: PdfColor.fromInt(0xFFB7950B),
+      id: 't5', name: 'ذهبي فاخر',
+      c1: Color(0xFFFFFDE7), c2: Color(0xFFFFECB3), border: Color(0xFFB7950B),
+      pdfC1: PdfColor.fromInt(0xFFFFFDE7), pdfC2: PdfColor.fromInt(0xFFFFECB3), pdfBorder: PdfColor.fromInt(0xFFB7950B),
     ),
     BuiltInTemplate(
-      id: 't6',
-      name: 'فيروزي حديث',
-      c1: Color(0xFFE0F7FA),
-      c2: Color(0xFFF1F8E9),
-      border: Color(0xFF00838F),
-      pdfC1: PdfColor.fromInt(0xFFE0F7FA),
-      pdfC2: PdfColor.fromInt(0xFFF1F8E9),
-      pdfBorder: PdfColor.fromInt(0xFF00838F),
+      id: 't6', name: 'فيروزي حديث',
+      c1: Color(0xFFE0F7FA), c2: Color(0xFFF1F8E9), border: Color(0xFF00838F),
+      pdfC1: PdfColor.fromInt(0xFFE0F7FA), pdfC2: PdfColor.fromInt(0xFFF1F8E9), pdfBorder: PdfColor.fromInt(0xFF00838F),
     ),
     BuiltInTemplate(
-      id: 't7',
-      name: 'برتقالي دافئ',
-      c1: Color(0xFFFFF3E0),
-      c2: Color(0xFFFFFFFF),
-      border: Color(0xFFEF6C00),
-      pdfC1: PdfColor.fromInt(0xFFFFF3E0),
-      pdfC2: PdfColors.white,
-      pdfBorder: PdfColor.fromInt(0xFFEF6C00),
+      id: 't7', name: 'برتقالي دافئ',
+      c1: Color(0xFFFFF3E0), c2: Color(0xFFFFFFFF), border: Color(0xFFEF6C00),
+      pdfC1: PdfColor.fromInt(0xFFFFF3E0), pdfC2: PdfColors.white, pdfBorder: PdfColor.fromInt(0xFFEF6C00),
     ),
     BuiltInTemplate(
-      id: 't8',
-      name: 'كلاسيك أبيض سادة',
-      c1: Color(0xFFFFFFFF),
-      c2: Color(0xFFF8F9FA),
-      border: Color(0xFF424242),
-      pdfC1: PdfColors.white,
-      pdfC2: PdfColor.fromInt(0xFFF8F9FA),
-      pdfBorder: PdfColor.fromInt(0xFF424242),
+      id: 't8', name: 'كلاسيك أبيض سادة',
+      c1: Color(0xFFFFFFFF), c2: Color(0xFFF8F9FA), border: Color(0xFF424242),
+      pdfC1: PdfColors.white, pdfC2: PdfColor.fromInt(0xFFF8F9FA), pdfBorder: PdfColor.fromInt(0xFF424242),
     ),
   ];
 
@@ -1545,7 +1523,6 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
   List<Map<String, String>> profiles = [];
   bool loading = true;
 
-  // إحداثيات نسبية (0.0 إلى 1.0)
   double nameX = 0.28, nameY = 0.08;
   double codeX = 0.25, codeY = 0.36;
   double passX = 0.28, passY = 0.58;
@@ -1561,11 +1538,7 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
   String selectedElement = 'code';
 
   Map<String, double> fontSizes = {
-    'name': 13.0,
-    'code': 18.0,
-    'pass': 12.0,
-    'time': 11.0,
-    'data': 11.0,
+    'name': 13.0, 'code': 18.0, 'pass': 12.0, 'time': 11.0, 'data': 11.0,
   };
 
   Map<String, Color> fontColors = {
@@ -1579,10 +1552,7 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
   double previewW = 0, previewH = 0;
 
   @override
-  void initState() {
-    super.initState();
-    _initAll();
-  }
+  void initState() { super.initState(); _initAll(); }
 
   Future<void> _initAll() async {
     await _loadSavedTemplates();
@@ -1595,9 +1565,7 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
     if (savedList != null && savedList.length == 12) {
       for (int i = 0; i < 12; i++) {
         final p = savedList[i];
-        if (p.isNotEmpty && File(p).existsSync()) {
-          customTemplatePaths[i] = p;
-        }
+        if (p.isNotEmpty && File(p).existsSync()) customTemplatePaths[i] = p;
       }
     }
     final tType = prefs.getString('sel_tpl_type') ?? 'builtin';
@@ -1617,23 +1585,18 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
     await prefs.setString('sel_tpl_type', selectedTemplateType);
     await prefs.setInt('sel_builtin_idx', selectedBuiltinIndex);
     await prefs.setInt('sel_custom_slot', selectedCustomSlot);
-    await prefs.setStringList(
-      'custom_template_slots',
-      customTemplatePaths.map((e) => e ?? '').toList(),
-    );
+    await prefs.setStringList('custom_template_slots',
+        customTemplatePaths.map((e) => e ?? '').toList());
   }
 
   Future<void> _uploadCustomSlot(int slotIndex) async {
     final picker = ImagePicker();
     final img = await picker.pickImage(source: ImageSource.gallery, maxWidth: 1600);
     if (img == null) return;
-
-    // نسخ الصورة لمجلد دائم داخل بيانات التطبيق حتى لا تحذف أبداً
     final permDir = Directory('${Directory.systemTemp.parent.path}/visatik_templates');
     if (!permDir.existsSync()) permDir.createSync(recursive: true);
     final destPath = '${permDir.path}/tpl_slot_$slotIndex.jpg';
     await File(img.path).copy(destPath);
-
     setState(() {
       customTemplatePaths[slotIndex] = destPath;
       selectedTemplateType = 'custom';
@@ -1668,9 +1631,7 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
   String _randomDigits(int len) {
     final rnd = Random.secure();
     String s = '';
-    for (int i = 0; i < len; i++) {
-      s += rnd.nextInt(10).toString();
-    }
+    for (int i = 0; i < len; i++) { s += rnd.nextInt(10).toString(); }
     return s;
   }
 
@@ -1697,7 +1658,6 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
       final sizeBytes = sizeUnit == 'G' ? sizeVal * 1073741824 : sizeVal * 1048576;
       final uptime = durVal > 0 ? '$durVal$durationUnit' : '0s';
 
-      // صيغة الربط بالماك كما حددتها بالضبط
       final macDomain = bindMac ? 'bent.vst' : 'nobent.vst';
       final email = '$uptime.${sizeVal}${sizeUnit}@$macDomain';
 
@@ -1710,7 +1670,6 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
         } else if (passwordMode == 'different') {
           pass = _randomDigits(passLen);
         }
-
         generatedCards.add({'code': fullCode, 'pass': pass});
         vouchers.add({
           'name': fullCode,
@@ -1729,14 +1688,13 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
 
       if (mounted) setState(() => status = 'جاري تجهيز ملف PDF بالخط العربي...');
 
-      // تحميل الخط العربي الثابت المدمج في مكتبة printing
       pw.Font? arabicFont;
-      try {
-        arabicFont = await PdfGoogleFonts.cairoBold();
-      } catch (_) {}
+      try { arabicFont = await PdfGoogleFonts.cairoBold(); } catch (_) {}
 
       final pdf = pw.Document(
-        theme: arabicFont != null ? pw.ThemeData.withFont(base: arabicFont, bold: arabicFont) : null,
+        theme: arabicFont != null
+            ? pw.ThemeData.withFont(base: arabicFont, bold: arabicFont)
+            : null,
       );
 
       pw.MemoryImage? customBgImage;
@@ -1751,7 +1709,6 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
 
       final activeBuiltIn = builtInTemplates[selectedBuiltinIndex];
 
-      // حساب أبعاد الشبكة بدقة متناهية بدون تجاوز حدود A4
       const double pdfW = 595.28;
       const double pdfH = 841.89;
       final int cols = (int.tryParse(colsCtrl.text.trim()) ?? 4).clamp(1, 10);
@@ -1765,11 +1722,10 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
       final double cardW = (usableW - (cellGap * (cols - 1))) / cols;
       final double cardH = (usableH - (cellGap * (rows - 1))) / rows;
 
-      // نسبة تصغير الخط لتتناسب مع حجم الكرت الفعلي مقارنة بشاشة المعاينة
       final double scaleFactor = (cardW / (previewW > 0 ? previewW : 320.0)).clamp(0.32, 1.2);
 
       final durLabel = durationUnit == 'h' ? 'ساعة' : 'يوم';
-      final sizeLabel = sizeUnit == 'G' ? 'قيقا' : 'ميقا';
+      final sizeLabel = sizeUnit == 'G' ? 'جيجا' : 'ميجا';
 
       for (int pageStart = 0; pageStart < generatedCards.length; pageStart += perPage) {
         final pageSlice = generatedCards.sublist(
@@ -1791,8 +1747,7 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
                         final idx = r * cols + c;
                         if (idx >= pageSlice.length) {
                           return pw.Container(
-                            width: cardW,
-                            height: cardH,
+                            width: cardW, height: cardH,
                             margin: pw.EdgeInsets.only(right: c == cols - 1 ? 0 : cellGap),
                           );
                         }
@@ -1801,8 +1756,7 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
                         final pass = item['pass']!;
 
                         return pw.Container(
-                          width: cardW,
-                          height: cardH,
+                          width: cardW, height: cardH,
                           margin: pw.EdgeInsets.only(right: c == cols - 1 ? 0 : cellGap),
                           decoration: pw.BoxDecoration(
                             color: customBgImage == null ? activeBuiltIn.pdfC1 : null,
@@ -1817,8 +1771,7 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
                                 ),
                               if (showName)
                                 pw.Positioned(
-                                  left: nameX * cardW,
-                                  top: nameY * cardH,
+                                  left: nameX * cardW, top: nameY * cardH,
                                   child: pw.Directionality(
                                     textDirection: pw.TextDirection.rtl,
                                     child: pw.Text(
@@ -1833,8 +1786,7 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
                                 ),
                               if (showCode)
                                 pw.Positioned(
-                                  left: codeX * cardW,
-                                  top: codeY * cardH,
+                                  left: codeX * cardW, top: codeY * cardH,
                                   child: pw.Text(
                                     code,
                                     style: pw.TextStyle(
@@ -1846,8 +1798,7 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
                                 ),
                               if (showPass && passwordMode != 'none' && pass.isNotEmpty)
                                 pw.Positioned(
-                                  left: passX * cardW,
-                                  top: passY * cardH,
+                                  left: passX * cardW, top: passY * cardH,
                                   child: pw.Text(
                                     'Pass: $pass',
                                     style: pw.TextStyle(
@@ -1859,8 +1810,7 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
                                 ),
                               if (showTime && durVal > 0)
                                 pw.Positioned(
-                                  left: timeX * cardW,
-                                  top: timeY * cardH,
+                                  left: timeX * cardW, top: timeY * cardH,
                                   child: pw.Directionality(
                                     textDirection: pw.TextDirection.rtl,
                                     child: pw.Text(
@@ -1875,8 +1825,7 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
                                 ),
                               if (showData && sizeVal > 0)
                                 pw.Positioned(
-                                  left: dataX * cardW,
-                                  top: dataY * cardH,
+                                  left: dataX * cardW, top: dataY * cardH,
                                   child: pw.Directionality(
                                     textDirection: pw.TextDirection.rtl,
                                     child: pw.Text(
@@ -1904,14 +1853,11 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
 
       final bytes = await pdf.save();
 
-      // حفظ ملف PDF تلقائياً في سجل الملفات السابقة
       await _savePdfToHistory(
         bytes: bytes,
         codes: generatedCards.map((e) => e['code']!).toList(),
-        durVal: durVal,
-        durLabel: durLabel,
-        sizeVal: sizeVal,
-        sizeLabel: sizeLabel,
+        durVal: durVal, durLabel: durLabel,
+        sizeVal: sizeVal, sizeLabel: sizeLabel,
       );
 
       await Printing.layoutPdf(onLayout: (_) async => bytes);
@@ -1929,10 +1875,8 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
   Future<void> _savePdfToHistory({
     required Uint8List bytes,
     required List<String> codes,
-    required int durVal,
-    required String durLabel,
-    required int sizeVal,
-    required String sizeLabel,
+    required int durVal, required String durLabel,
+    required int sizeVal, required String sizeLabel,
   }) async {
     final now = DateTime.now();
     final dateStr =
@@ -1948,11 +1892,7 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
     await File(filePath).writeAsBytes(bytes);
 
     final batch = SavedPdfBatch(
-      id: id,
-      title: title,
-      filePath: filePath,
-      dateStr: dateStr,
-      codes: codes,
+      id: id, title: title, filePath: filePath, dateStr: dateStr, codes: codes,
     );
 
     final prefs = await SharedPreferences.getInstance();
@@ -1987,7 +1927,8 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          const Text('🛒 متجر القوالب والخلفيات', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
+                          const Text('🛒 متجر القوالب والخلفيات',
+                              style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
                           IconButton(
                             icon: const Icon(Icons.close, color: Colors.white),
                             onPressed: () => Navigator.pop(ctx),
@@ -1999,16 +1940,15 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
                       child: ListView(
                         padding: const EdgeInsets.all(12),
                         children: [
-                          const Text('1. قوالب جاهزة مدمجة (8 تصاميم):', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Color(0xFF6A4C93))),
+                          const Text('1. قوالب جاهزة مدمجة (8 تصاميم):',
+                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Color(0xFF6A4C93))),
                           const SizedBox(height: 8),
                           GridView.builder(
                             shrinkWrap: true,
                             physics: const NeverScrollableScrollPhysics(),
                             gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                              crossAxisCount: 2,
-                              childAspectRatio: 2.1,
-                              crossAxisSpacing: 8,
-                              mainAxisSpacing: 8,
+                              crossAxisCount: 2, childAspectRatio: 2.1,
+                              crossAxisSpacing: 8, mainAxisSpacing: 8,
                             ),
                             itemCount: builtInTemplates.length,
                             itemBuilder: (_, i) {
@@ -2035,15 +1975,12 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
                                   child: Stack(
                                     children: [
                                       Center(
-                                        child: Text(
-                                          t.name,
-                                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.black87),
-                                        ),
+                                        child: Text(t.name,
+                                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.black87)),
                                       ),
                                       if (isSel)
                                         const Positioned(
-                                          top: 6,
-                                          left: 6,
+                                          top: 6, left: 6,
                                           child: CircleAvatar(
                                             radius: 11,
                                             backgroundColor: Color(0xFF2E9E5B),
@@ -2057,18 +1994,18 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
                             },
                           ),
                           const SizedBox(height: 18),
-                          const Text('2. قوالبك الخاصة من الاستوديو (12 خانة دائمة):', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Color(0xFF6A4C93))),
+                          const Text('2. قوالبك الخاصة من الاستوديو (12 خانة دائمة):',
+                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Color(0xFF6A4C93))),
                           const SizedBox(height: 4),
-                          const Text('اضغط على أي مربع فاضي لرفع صورة وحفظها ثابتة في التطبيق، أو اضغط مطولاً لتغييرها', style: TextStyle(fontSize: 12, color: Colors.black54)),
+                          const Text('اضغط على أي مربع فاضي لرفع صورة وحفظها ثابتة في التطبيق، أو اضغط مطولاً لتغييرها',
+                              style: TextStyle(fontSize: 12, color: Colors.black54)),
                           const SizedBox(height: 8),
                           GridView.builder(
                             shrinkWrap: true,
                             physics: const NeverScrollableScrollPhysics(),
                             gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                              crossAxisCount: 3,
-                              childAspectRatio: 1.4,
-                              crossAxisSpacing: 8,
-                              mainAxisSpacing: 8,
+                              crossAxisCount: 3, childAspectRatio: 1.4,
+                              crossAxisSpacing: 8, mainAxisSpacing: 8,
                             ),
                             itemCount: 12,
                             itemBuilder: (_, i) {
@@ -2111,8 +2048,7 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
                                               Image.file(File(path), fit: BoxFit.cover),
                                               if (isSel)
                                                 const Positioned(
-                                                  top: 4,
-                                                  left: 4,
+                                                  top: 4, left: 4,
                                                   child: CircleAvatar(
                                                     radius: 11,
                                                     backgroundColor: Color(0xFF2E9E5B),
@@ -2124,9 +2060,11 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
                                         : Column(
                                             mainAxisAlignment: MainAxisAlignment.center,
                                             children: [
-                                              Icon(Icons.add_photo_alternate_outlined, color: Colors.grey.shade600, size: 26),
+                                              Icon(Icons.add_photo_alternate_outlined,
+                                                  color: Colors.grey.shade600, size: 26),
                                               const SizedBox(height: 2),
-                                              Text('خانة ${i + 1}', style: TextStyle(fontSize: 11, color: Colors.grey.shade700)),
+                                              Text('خانة ${i + 1}',
+                                                  style: TextStyle(fontSize: 11, color: Colors.grey.shade700)),
                                             ],
                                           ),
                                   ),
@@ -2149,16 +2087,9 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
 
   @override
   void dispose() {
-    networkCtrl.dispose();
-    countCtrl.dispose();
-    codeLenCtrl.dispose();
-    passLenCtrl.dispose();
-    durationCtrl.dispose();
-    sizeCtrl.dispose();
-    batchCtrl.dispose();
-    prefixCtrl.dispose();
-    colsCtrl.dispose();
-    rowsCtrl.dispose();
+    networkCtrl.dispose(); countCtrl.dispose(); codeLenCtrl.dispose();
+    passLenCtrl.dispose(); durationCtrl.dispose(); sizeCtrl.dispose();
+    batchCtrl.dispose(); prefixCtrl.dispose(); colsCtrl.dispose(); rowsCtrl.dispose();
     super.dispose();
   }
 
@@ -2178,9 +2109,8 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
     if (loading) return const Scaffold(body: Center(child: CircularProgressIndicator()));
 
     final durLabel = durationUnit == 'h' ? 'ساعة' : 'يوم';
-    final sizeLabel = sizeUnit == 'G' ? 'قيقا' : 'ميقا';
+    final sizeLabel = sizeUnit == 'G' ? 'جيجا' : 'ميجا';
 
-    // حساب نسبة أبعاد الكرت الفعلية في صفحة A4 لتطابق المعاينة 100%
     final int cols = (int.tryParse(colsCtrl.text.trim()) ?? 4).clamp(1, 10);
     final int rows = (int.tryParse(rowsCtrl.text.trim()) ?? 10).clamp(1, 30);
     const double usableW = 595.28 - 28.0;
@@ -2202,7 +2132,8 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
       child: Scaffold(
         backgroundColor: const Color(0xFFF3F2F7),
         appBar: AppBar(
-          title: const Text('VISATIK - الطباعة المتقدمة', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+          title: const Text('VISATIK - الطباعة المتقدمة',
+              style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
           centerTitle: true,
           backgroundColor: const Color(0xFF6A4C93),
           iconTheme: const IconThemeData(color: Colors.white),
@@ -2211,7 +2142,6 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
         body: ListView(
           padding: const EdgeInsets.all(12),
           children: [
-            // 1. بطاقة المعاينة التفاعلية بنفس نسبة مقاس كرت A4 بالضبط
             Center(
               child: AspectRatio(
                 aspectRatio: exactAspectRatio,
@@ -2251,8 +2181,7 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
                               _draggable(
                                 'pass',
                                 passwordMode == 'same' ? 'Pass: ${prefixCtrl.text}33703722' : 'Pass: 849201',
-                                passX,
-                                passY,
+                                passX, passY,
                                 (x, y) => setState(() { passX = x; passY = y; }),
                               ),
                             if (showTime)
@@ -2269,15 +2198,15 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
             ),
             const SizedBox(height: 6),
             const Center(
-              child: Text('دوس أي كلمة وحركها بصبعك لتعديل مكانها', style: TextStyle(color: Colors.black54, fontSize: 12, fontWeight: FontWeight.w600)),
+              child: Text('دوس أي كلمة وحركها بصبعك لتعديل مكانها',
+                  style: TextStyle(color: Colors.black54, fontSize: 12, fontWeight: FontWeight.w600)),
             ),
             const SizedBox(height: 10),
-
-            // 2. زر متجر القوالب
             ElevatedButton.icon(
               onPressed: _openTemplateStore,
               icon: const Icon(Icons.storefront, size: 22),
-              label: Text('متجر القوالب (الحالي: $currentTplName)', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+              label: Text('متجر القوالب (الحالي: $currentTplName)',
+                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
               style: ElevatedButton.styleFrom(
                 backgroundColor: const Color(0xFF7B5EA7),
                 foregroundColor: Colors.white,
@@ -2286,8 +2215,6 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
               ),
             ),
             const SizedBox(height: 10),
-
-            // 3. شريط التحكم في العنصر المختار (حجم الخط واللون)
             Container(
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
@@ -2301,7 +2228,8 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text('المختار للتعديل: ${_elementTitle(selectedElement)}', style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.black87)),
+                      Text('المختار للتعديل: ${_elementTitle(selectedElement)}',
+                          style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.black87)),
                       Row(
                         children: [
                           IconButton(
@@ -2314,7 +2242,8 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
                           ),
                           Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 8),
-                            child: Text('${fontSizes[selectedElement]!.toInt()}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                            child: Text('${fontSizes[selectedElement]!.toInt()}',
+                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
                           ),
                           IconButton(
                             icon: const Icon(Icons.add_circle_outline, color: Colors.black87),
@@ -2343,15 +2272,16 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
               ),
             ),
             const SizedBox(height: 14),
-
-            // 4. إعدادات الباقة والتوليد
             _visatikRow(
               label: 'باقة هوتسبوت',
               child: DropdownButtonHideUnderline(
                 child: DropdownButton<String>(
                   value: profile.isEmpty ? null : profile,
                   isExpanded: true,
-                  items: profiles.map((p) => DropdownMenuItem(value: p['name'], child: Center(child: Text(p['name'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold))))).toList(),
+                  items: profiles.map((p) => DropdownMenuItem(
+                    value: p['name'],
+                    child: Center(child: Text(p['name'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold))),
+                  )).toList(),
                   onChanged: (v) => setState(() => profile = v ?? ''),
                 ),
               ),
@@ -2457,8 +2387,8 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
                         value: sizeUnit,
                         isExpanded: true,
                         items: const [
-                          DropdownMenuItem(value: 'G', child: Center(child: Text('قيقا', style: TextStyle(fontWeight: FontWeight.bold)))),
-                          DropdownMenuItem(value: 'M', child: Center(child: Text('ميقا', style: TextStyle(fontWeight: FontWeight.bold)))),
+                          DropdownMenuItem(value: 'G', child: Center(child: Text('جيجا', style: TextStyle(fontWeight: FontWeight.bold)))),
+                          DropdownMenuItem(value: 'M', child: Center(child: Text('ميجا', style: TextStyle(fontWeight: FontWeight.bold)))),
                         ],
                         onChanged: (v) => setState(() => sizeUnit = v ?? 'G'),
                       ),
@@ -2486,8 +2416,6 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
                 style: const TextStyle(fontWeight: FontWeight.bold),
               ),
             ),
-
-            // خيار الربط بأول ماك (@bent.vst / @nobent.vst)
             GestureDetector(
               onTap: () => setState(() => bindMac = !bindMac),
               child: Container(
@@ -2496,14 +2424,18 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
                 decoration: BoxDecoration(
                   color: bindMac ? const Color(0xFFE8F5E9) : const Color(0xFFFFF8E1),
                   borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: bindMac ? const Color(0xFF2E9E5B) : const Color(0xFFE6B800), width: 1.5),
+                  border: Border.all(
+                    color: bindMac ? const Color(0xFF2E9E5B) : const Color(0xFFE6B800),
+                    width: 1.5,
+                  ),
                 ),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Row(
                       children: [
-                        Icon(bindMac ? Icons.lock : Icons.lock_open, color: bindMac ? const Color(0xFF2E9E5B) : Colors.orange.shade800),
+                        Icon(bindMac ? Icons.lock : Icons.lock_open,
+                            color: bindMac ? const Color(0xFF2E9E5B) : Colors.orange.shade800),
                         const SizedBox(width: 8),
                         Text(
                           bindMac ? 'ربط بأول ماك - مفعل (bent.vst)' : 'ربط بأول ماك - عدم الربط (nobent.vst)',
@@ -2512,8 +2444,7 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
                       ],
                     ),
                     Container(
-                      width: 28,
-                      height: 28,
+                      width: 28, height: 28,
                       decoration: BoxDecoration(
                         color: bindMac ? const Color(0xFF2E9E5B) : Colors.white,
                         borderRadius: BorderRadius.circular(6),
@@ -2525,11 +2456,10 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
                 ),
               ),
             ),
-
-            // 5. تقسيم صفحة A4 (الأعمدة والصفوف)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 6),
-              child: Text('بيانات الصفحة (توزيع A4 - يدعم حتى 5×20 وأكثر):', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xFF6A4C93))),
+              child: Text('بيانات الصفحة (توزيع A4 - يدعم حتى 5×20 وأكثر):',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xFF6A4C93))),
             ),
             Row(
               children: [
@@ -2562,11 +2492,10 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
                 ),
               ],
             ),
-
-            // 6. مفاتيح إظهار وإخفاء العناصر على الكرت
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 6),
-              child: Text('عناصر الكرت الظاهرة:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xFF6A4C93))),
+              child: Text('عناصر الكرت الظاهرة:',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xFF6A4C93))),
             ),
             _toggleRow(
               label: 'اسم الشبكة',
@@ -2584,24 +2513,24 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
               label: 'مدة الكرت',
               value: showTime,
               onChanged: (v) => setState(() => showTime = v),
-              child: Center(child: Text('${durationCtrl.text} $durLabel', style: const TextStyle(fontWeight: FontWeight.bold))),
+              child: Center(child: Text('${durationCtrl.text} $durLabel',
+                  style: const TextStyle(fontWeight: FontWeight.bold))),
             ),
             _toggleRow(
               label: 'الحجم (الجيجا)',
               value: showData,
               onChanged: (v) => setState(() => showData = v),
-              child: Center(child: Text('${sizeCtrl.text} $sizeLabel', style: const TextStyle(fontWeight: FontWeight.bold))),
+              child: Center(child: Text('${sizeCtrl.text} $sizeLabel',
+                  style: const TextStyle(fontWeight: FontWeight.bold))),
             ),
             _toggleRow(
               label: 'الكود',
               value: showCode,
               onChanged: (v) => setState(() => showCode = v),
-              child: const Center(child: Text('يظهر في القالب', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.black54))),
+              child: const Center(child: Text('يظهر في القالب',
+                  style: TextStyle(fontWeight: FontWeight.bold, color: Colors.black54))),
             ),
-
             const SizedBox(height: 16),
-
-            // 7. أزرار حفظ وطباعة + الملفات السابقة
             Row(
               children: [
                 Expanded(
@@ -2609,7 +2538,8 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
                   child: ElevatedButton.icon(
                     onPressed: generating ? null : _createAndPrint,
                     icon: const Icon(Icons.print),
-                    label: Text(generating ? 'جاري الإنشاء...' : 'حفظ وطباعة PDF', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+                    label: Text(generating ? 'جاري الإنشاء...' : 'حفظ وطباعة PDF',
+                        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: const Color(0xFF2E9E5B),
                       foregroundColor: Colors.white,
@@ -2641,7 +2571,8 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
               Padding(
                 padding: const EdgeInsets.only(top: 12),
                 child: Center(
-                  child: Text(status, style: const TextStyle(color: Color(0xFF2E9E5B), fontWeight: FontWeight.bold)),
+                  child: Text(status,
+                      style: const TextStyle(color: Color(0xFF2E9E5B), fontWeight: FontWeight.bold)),
                 ),
               ),
             const SizedBox(height: 20),
@@ -2656,12 +2587,13 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
     return GestureDetector(
       onTap: () => setState(() => fontColors[selectedElement] = color),
       child: Container(
-        width: 28,
-        height: 28,
+        width: 28, height: 28,
         decoration: BoxDecoration(
-          color: color,
-          shape: BoxShape.circle,
-          border: Border.all(color: isSelected ? const Color(0xFFE6B800) : Colors.white, width: isSelected ? 3 : 1.5),
+          color: color, shape: BoxShape.circle,
+          border: Border.all(
+            color: isSelected ? const Color(0xFFE6B800) : Colors.white,
+            width: isSelected ? 3 : 1.5,
+          ),
           boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.15), blurRadius: 3)],
         ),
       ),
@@ -2701,7 +2633,12 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
     );
   }
 
-  Widget _toggleRow({required String label, required bool value, required ValueChanged<bool> onChanged, required Widget child}) {
+  Widget _toggleRow({
+    required String label,
+    required bool value,
+    required ValueChanged<bool> onChanged,
+    required Widget child,
+  }) {
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
@@ -2733,8 +2670,7 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
           GestureDetector(
             onTap: () => onChanged(!value),
             child: Container(
-              width: 32,
-              height: 32,
+              width: 32, height: 32,
               decoration: BoxDecoration(
                 color: value ? const Color(0xFF2E9E5B) : Colors.grey.shade300,
                 borderRadius: BorderRadius.circular(8),
@@ -2782,7 +2718,7 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
 }
 
 // ==========================================
-// شاشة الملفات السابقة (طباعة + مشاركة + حذف من السجل أو الراوتر)
+// شاشة الملفات السابقة (مُصلَحة)
 // ==========================================
 class PreviousFilesScreen extends StatefulWidget {
   const PreviousFilesScreen({super.key});
@@ -2795,10 +2731,7 @@ class _PreviousFilesScreenState extends State<PreviousFilesScreen> {
   bool busy = false;
 
   @override
-  void initState() {
-    super.initState();
-    _loadBatches();
-  }
+  void initState() { super.initState(); _loadBatches(); }
 
   Future<void> _loadBatches() async {
     final prefs = await SharedPreferences.getInstance();
@@ -2818,7 +2751,8 @@ class _PreviousFilesScreenState extends State<PreviousFilesScreen> {
     }
     batches.removeAt(index);
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList('saved_pdf_batches', batches.map((e) => jsonEncode(e.toJson())).toList());
+    await prefs.setStringList('saved_pdf_batches',
+        batches.map((e) => jsonEncode(e.toJson())).toList());
     if (mounted) setState(() {});
   }
 
@@ -2830,7 +2764,8 @@ class _PreviousFilesScreenState extends State<PreviousFilesScreen> {
       await _deleteFromHistoryOnly(index);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('تم مسح $deletedCount كرت من الراوتر ومن السجل بنجاح'), backgroundColor: Colors.green),
+          SnackBar(content: Text('تم مسح $deletedCount كرت من الراوتر ومن السجل بنجاح'),
+              backgroundColor: Colors.green),
         );
       }
     } catch (e) {
@@ -2848,7 +2783,9 @@ class _PreviousFilesScreenState extends State<PreviousFilesScreen> {
     final item = batches[index];
     showModalBottomSheet(
       context: context,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+      ),
       builder: (ctx) {
         return Directionality(
           textDirection: TextDirection.rtl,
@@ -2870,7 +2807,9 @@ class _PreviousFilesScreenState extends State<PreviousFilesScreen> {
                       final bytes = await f.readAsBytes();
                       await Printing.layoutPdf(onLayout: (_) async => bytes);
                     } else {
-                      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('ملف PDF غير موجود')));
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('ملف PDF غير موجود')));
+                      }
                     }
                   },
                 ),
@@ -2896,7 +2835,8 @@ class _PreviousFilesScreenState extends State<PreviousFilesScreen> {
                 ),
                 ListTile(
                   leading: const Icon(Icons.delete_forever, color: Colors.red),
-                  title: const Text('مسح الكروت من الراوتر نهائياً + السجل', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.red)),
+                  title: const Text('مسح الكروت من الراوتر نهائياً + السجل',
+                      style: TextStyle(fontWeight: FontWeight.bold, color: Colors.red)),
                   onTap: () async {
                     Navigator.pop(ctx);
                     await _deleteFromRouterAndHistory(index);
@@ -2917,18 +2857,17 @@ class _PreviousFilesScreenState extends State<PreviousFilesScreen> {
       child: Scaffold(
         backgroundColor: const Color(0xFFF3F2F7),
         appBar: AppBar(
-          title: const Text('الملفات السابقة (PDF)', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+          title: const Text('الملفات السابقة (PDF)',
+              style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
           backgroundColor: const Color(0xFF6A4C93),
           iconTheme: const IconThemeData(color: Colors.white),
         ),
-                body: busy
+        body: busy
             ? const Center(child: CircularProgressIndicator())
             : batches.isEmpty
                 ? const Center(
-                    child: Text(
-                      'لا توجد ملفات مطبوعة سابقة بعد',
-                      style: TextStyle(fontSize: 16, color: Colors.black54),
-                    ),
+                    child: Text('لا توجد ملفات مطبوعة سابقة بعد',
+                        style: TextStyle(fontSize: 16, color: Colors.black54)),
                   )
                 : ListView.builder(
                     itemCount: batches.length,
@@ -2938,13 +2877,17 @@ class _PreviousFilesScreenState extends State<PreviousFilesScreen> {
                         margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                         child: ListTile(
                           leading: const Icon(Icons.picture_as_pdf, color: Color(0xFF6A4C93)),
-                          title: Text('$batch'),
+                          title: Text(batch.title,
+                              style: const TextStyle(fontWeight: FontWeight.bold)),
+                          subtitle: Text(batch.dateStr,
+                              style: const TextStyle(fontSize: 12, color: Colors.black54)),
                           trailing: IconButton(
                             icon: const Icon(Icons.delete, color: Colors.red),
                             onPressed: () async {
-  await _deleteFromRouterAndHistory(index);
-},
+                              await _deleteFromRouterAndHistory(index);
+                            },
                           ),
+                          onTap: () => _showBatchActions(index),
                         ),
                       );
                     },
