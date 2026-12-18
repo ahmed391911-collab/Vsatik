@@ -1,17 +1,15 @@
-import 'dart:math';
-import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'mikrotik.dart';
-import 'screens.dart';
-import 'permissions_screen.dart';
 
 void main() {
   runApp(const MyApp());
@@ -382,76 +380,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 }
-import 'dart:convert';
-import 'dart:io';
-import 'dart:math';
-import 'dart:typed_data';
-import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-import 'package:image_picker/image_picker.dart';
-import 'package:pdf/pdf.dart';
-import 'package:pdf/widgets.dart' as pw;
-import 'package:printing/printing.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'mikrotik.dart';
-
-// ==========================================
-// نماذج القوالب والملفات
-// ==========================================
-class BuiltInTemplate {
-  final String id;
-  final String name;
-  final Color c1;
-  final Color c2;
-  final Color border;
-  final PdfColor pdfC1;
-  final PdfColor pdfC2;
-  final PdfColor pdfBorder;
-
-  const BuiltInTemplate({
-    required this.id,
-    required this.name,
-    required this.c1,
-    required this.c2,
-    required this.border,
-    required this.pdfC1,
-    required this.pdfC2,
-    required this.pdfBorder,
-  });
-}
-
-class SavedPdfBatch {
-  final String id;
-  final String title;
-  final String filePath;
-  final String dateStr;
-  final List<String> codes;
-
-  SavedPdfBatch({
-    required this.id,
-    required this.title,
-    required this.filePath,
-    required this.dateStr,
-    required this.codes,
-  });
-
-  Map<String, dynamic> toJson() => {
-        'id': id,
-        'title': title,
-        'filePath': filePath,
-        'dateStr': dateStr,
-        'codes': codes,
-      };
-
-  factory SavedPdfBatch.fromJson(Map<String, dynamic> j) => SavedPdfBatch(
-        id: j['id'] ?? '',
-        title: j['title'] ?? '',
-        filePath: j['filePath'] ?? '',
-        dateStr: j['dateStr'] ?? '',
-        codes: List<String>.from(j['codes'] ?? []),
-      );
-}
-
 // ==========================================
 // شاشة المشتركين والباقات
 // ==========================================
@@ -1023,7 +951,6 @@ class _SubscribersScreenState extends State<SubscribersScreen> with SingleTicker
     );
   }
 }
-
 // ==========================================
 // شاشة إنشاء كروت جماعي (سريعة) - مع إصلاح PDF العربي
 // ==========================================
@@ -1443,6 +1370,63 @@ class _BulkCreateScreenState extends State<BulkCreateScreen> {
     );
   }
 }
+// ==========================================
+// نماذج القوالب والملفات
+// ==========================================
+class BuiltInTemplate {
+  final String id;
+  final String name;
+  final Color c1;
+  final Color c2;
+  final Color border;
+  final PdfColor pdfC1;
+  final PdfColor pdfC2;
+  final PdfColor pdfBorder;
+
+  const BuiltInTemplate({
+    required this.id,
+    required this.name,
+    required this.c1,
+    required this.c2,
+    required this.border,
+    required this.pdfC1,
+    required this.pdfC2,
+    required this.pdfBorder,
+  });
+}
+
+class SavedPdfBatch {
+  final String id;
+  final String title;
+  final String filePath;
+  final String dateStr;
+  final List<String> codes;
+
+  SavedPdfBatch({
+    required this.id,
+    required this.title,
+    required this.filePath,
+    required this.dateStr,
+    required this.codes,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'filePath': filePath,
+        'dateStr': dateStr,
+        'codes': codes,
+      };
+
+  factory SavedPdfBatch.fromJson(Map<String, dynamic> j) => SavedPdfBatch(
+        id: j['id'] ?? '',
+        title: j['title'] ?? '',
+        filePath: j['filePath'] ?? '',
+        dateStr: j['dateStr'] ?? '',
+        codes: List<String>.from(j['codes'] ?? []),
+      );
+}
+
 // ==========================================
 // شاشة الطباعة المتقدمة
 // ==========================================
@@ -1900,7 +1884,7 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
     existing.insert(0, jsonEncode(batch.toJson()));
     await prefs.setStringList('saved_pdf_batches', existing);
   }
-
+  
   void _openTemplateStore() {
     showModalBottomSheet(
       context: context,
@@ -2716,9 +2700,8 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
     );
   }
 }
-
 // ==========================================
-// شاشة الملفات السابقة (مُصلَحة)
+// شاشة الملفات السابقة (PDF)
 // ==========================================
 class PreviousFilesScreen extends StatefulWidget {
   const PreviousFilesScreen({super.key});
@@ -2892,6 +2875,408 @@ class _PreviousFilesScreenState extends State<PreviousFilesScreen> {
                       );
                     },
                   ),
+      ),
+    );
+  }
+}
+
+// ==========================================
+// شاشة الصلاحيات
+// ==========================================
+class PermissionsScreen extends StatefulWidget {
+  const PermissionsScreen({super.key});
+  @override
+  State<PermissionsScreen> createState() => _PermissionsScreenState();
+}
+
+class _PermissionsScreenState extends State<PermissionsScreen> {
+  static const _masterScriptName = 'vt_master';
+  static const _masterSchedulerName = 'vt_sched';
+  static const _masterInterval = '1m';
+  static const _masterScriptComment = 'VISATIK Master Expiry Script';
+  static const _masterSchedulerComment = 'VISATIK Master Scheduler (1min)';
+
+  // ===== سكريبت الجدول (Master) =====
+  static const _masterScriptSource = r'''
+:if ([/system clock get date] ~ "1970") do={ :return 0 }
+:local nowDate [/system clock get date]
+:local nowTime [/system clock get time]
+:foreach u in=[/ip hotspot user find where comment~"exp="] do={
+  :local c [/ip hotspot user get $u comment]
+  :local expStr [:pick $c ([:find $c "exp="] + 4) [:len $c]]
+  :local expDate [:pick $expStr 0 10]
+  :local expTime [:pick $expStr 11 19]
+  :if (($nowDate > $expDate) || (($nowDate = $expDate) && ($nowTime > $expTime))) do={
+    :local uname [/ip hotspot user get $u name]
+    /ip hotspot active remove [find user=$uname]
+    /ip hotspot user set $u disabled=yes
+    /system scheduler remove [find name=("exp-" . $uname)]
+  }
+}
+''';
+
+  // ===== سكريبت البروفايل (on-login) — يقرأ المدة من email =====
+  static const _profileScriptSource = r'''
+:local curDate [/system clock get date]
+:if ($curDate ~ "1970") do={
+/log warning "EXP-STOP clock is 1970"
+} else={
+:local u $user
+:local c [/ip hotspot user get [find name=$u] comment]
+:local mail [/ip hotspot user get [find name=$u] email]
+/log warning ("EXP-START user=" . $u . " mail=" . $mail . " comment=" . $c)
+:if (!($c ~ "exp=")) do={
+:local at [:find $mail "@"]
+:if ([:typeof $at] = "num") do={ :set mail [:pick $mail 0 $at] }
+:local addDays 0
+:local addHours 0
+:local addMins 0
+:local rest $mail
+:local p [:find $rest "d"]
+:if ([:typeof $p] = "num") do={ :set addDays [:tonum [:pick $rest 0 $p]]; :set rest [:pick $rest ($p + 1) [:len $rest]] }
+:set p [:find $rest "h"]
+:if ([:typeof $p] = "num") do={ :set addHours [:tonum [:pick $rest 0 $p]]; :set rest [:pick $rest ($p + 1) [:len $rest]] }
+:set p [:find $rest "m"]
+:if ([:typeof $p] = "num") do={ :set addMins [:tonum [:pick $rest 0 $p]] }
+:if (($addDays = 0) && ($addHours = 0) && ($addMins = 0)) do={ :set addHours 8 }
+/log warning ("EXP-PARSED d=" . $addDays . " h=" . $addHours . " m=" . $addMins)
+:local curTime [/system clock get time]
+:local curSec (([:tonum [:pick $curTime 0 2]] * 3600) + ([:tonum [:pick $curTime 3 5]] * 60) + [:tonum [:pick $curTime 6 8]])
+:local totalSec ($curSec + ($addDays * 86400) + ($addHours * 3600) + ($addMins * 60))
+:local carryDays ($totalSec / 86400)
+:local expSec ($totalSec % 86400)
+:local expH ($expSec / 3600)
+:local expM (($expSec % 3600) / 60)
+:local expS ($expSec % 60)
+:local expHStr $expH
+:if ($expH < 10) do={ :set expHStr ("0" . $expH) }
+:local expMStr $expM
+:if ($expM < 10) do={ :set expMStr ("0" . $expM) }
+:local expSStr $expS
+:if ($expS < 10) do={ :set expSStr ("0" . $expS) }
+:local expTime ($expHStr . ":" . $expMStr . ":" . $expSStr)
+:local year [:tonum [:pick $curDate 0 4]]
+:local mon [:tonum [:pick $curDate 5 7]]
+:local day ([:tonum [:pick $curDate 8 10]] + $carryDays)
+:for i from=1 to=24 do={
+:local daysInMon 31
+:if ($mon = 2) do={ :set daysInMon 28 }
+:if (($mon = 4) || ($mon = 6) || ($mon = 9) || ($mon = 11)) do={ :set daysInMon 30 }
+:if ($day > $daysInMon) do={ :set day ($day - $daysInMon); :set mon ($mon + 1); :if ($mon > 12) do={ :set mon 1; :set year ($year + 1) } }
+}
+:local dayStr $day
+:if ($day < 10) do={ :set dayStr ("0" . $day) }
+:local monStr $mon
+:if ($mon < 10) do={ :set monStr ("0" . $mon) }
+:local expDate ($year . "-" . $monStr . "-" . $dayStr)
+:local expStr ($expDate . " " . $expTime)
+/log warning ("EXP-END " . $expStr)
+/ip hotspot user set [find name=$u] comment=($c . " exp=" . $expStr)
+/system scheduler remove [find name=("exp-" . $u)]
+/system scheduler add name=("exp-" . $u) start-date=$expDate start-time=$expTime interval=0 on-event=("/ip hotspot active remove [find user=\"" . $u . "\"]; /ip hotspot user set [find name=\"" . $u . "\"] disabled=yes; /system scheduler remove [find name=\"exp-" . $u . "\"]")
+}
+}
+''';
+
+  List<Map<String, String>> profiles = [];
+  bool masterInstalled = false;
+  bool loading = true;
+  bool busy = false;
+  String status = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      loading = true;
+      status = '';
+    });
+    try {
+      final p = await MtApi.instance.getProfilesWithOnLogin();
+      final scriptId = await MtApi.instance.getScriptIdByName(_masterScriptName);
+      final schedId = await MtApi.instance.getSchedulerIdByName(_masterSchedulerName);
+      if (mounted) {
+        setState(() {
+          profiles = p;
+          masterInstalled = scriptId != null && schedId != null;
+          loading = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          loading = false;
+          status = 'فشل: $e';
+        });
+      }
+    }
+  }
+
+  bool _profileHasScript(Map<String, String> p) {
+    final ol = p['on-login'] ?? '';
+    return ol.contains('EXP-PARSED') || ol.contains('exp=');
+  }
+
+  Future<void> _toggleMaster() async {
+    if (busy) return;
+    setState(() {
+      busy = true;
+      status = '';
+    });
+    try {
+      if (masterInstalled) {
+        await MtApi.instance.removeSchedulerByName(_masterSchedulerName);
+        await MtApi.instance.removeScriptByName(_masterScriptName);
+        if (mounted) {
+          setState(() {
+            masterInstalled = false;
+            busy = false;
+            status = 'تم إيقاف صلاحيات الجدول';
+          });
+        }
+      } else {
+        await MtApi.instance.addOrUpdateScript(
+          _masterScriptName,
+          _masterScriptSource.trim(),
+          comment: _masterScriptComment,
+        );
+        await MtApi.instance.addOrUpdateScheduler(
+          _masterSchedulerName,
+          _masterInterval,
+          '/system script run $_masterScriptName',
+          startTime: 'startup',
+          comment: _masterSchedulerComment,
+        );
+        if (mounted) {
+          setState(() {
+            masterInstalled = true;
+            busy = false;
+            status = 'تم فتح الصلاحيات (الجدول يعمل كل دقيقة)';
+          });
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          busy = false;
+          status = 'فشل: $e';
+        });
+      }
+    }
+  }
+
+  Future<void> _toggleProfile(Map<String, String> p) async {
+    if (busy) return;
+    final has = _profileHasScript(p);
+    setState(() {
+      busy = true;
+      status = '';
+    });
+    try {
+      if (has) {
+        await MtApi.instance.setProfileOnLogin(p['.id']!, '');
+        await _load();
+        if (mounted) {
+          setState(() {
+            busy = false;
+            status = 'تم إيقاف ${p['name']}';
+          });
+        }
+      } else {
+        await MtApi.instance.setProfileOnLogin(p['.id']!, _profileScriptSource.trim());
+        await _load();
+        if (mounted) {
+          setState(() {
+            busy = false;
+            status = 'تم تفعيل ${p['name']}';
+          });
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          busy = false;
+          status = 'فشل: $e';
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Scaffold(
+        backgroundColor: const Color(0xFFF5F5F0),
+        appBar: AppBar(
+          title: const Text('الصلاحيات', style: TextStyle(color: Colors.white)),
+          backgroundColor: const Color(0xFF6A4C93),
+          iconTheme: const IconThemeData(color: Colors.white),
+        ),
+        body: loading
+            ? const Center(child: CircularProgressIndicator())
+            : Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: SizedBox(
+                      width: double.infinity,
+                      height: 60,
+                      child: ElevatedButton.icon(
+                        onPressed: busy ? null : _toggleMaster,
+                        icon: Icon(
+                          masterInstalled
+                              ? Icons.check_circle
+                              : Icons.power_settings_new,
+                          color: Colors.white,
+                        ),
+                        label: Text(
+                          masterInstalled
+                              ? 'إيقاف الصلاحيات (الجدول)'
+                              : 'فتح الصلاحيات (الجدول)',
+                          style: const TextStyle(
+                            fontSize: 18,
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: masterInstalled
+                              ? Colors.green
+                              : const Color(0xFF6A4C93),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (status.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      child: Text(
+                        status,
+                        style: const TextStyle(
+                          color: Colors.orange,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  const Divider(),
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: Text(
+                        'الباقات - سكريبت لكل بروفايل',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.black87,
+                        ),
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: profiles.isEmpty
+                        ? const Center(child: Text('لا توجد باقات'))
+                        : ListView.builder(
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            itemCount: profiles.length,
+                            itemBuilder: (context, index) {
+                              final p = profiles[index];
+                              final has = _profileHasScript(p);
+                              return Card(
+                                margin: const EdgeInsets.only(bottom: 8),
+                                color: has
+                                    ? const Color(0xFFE8F5E9)
+                                    : Colors.white,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                  side: BorderSide(
+                                    color: has
+                                        ? Colors.green
+                                        : Colors.grey.shade300,
+                                    width: has ? 2 : 1,
+                                  ),
+                                ),
+                                child: Padding(
+                                  padding: const EdgeInsets.all(12),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Expanded(
+                                            child: Text(
+                                              p['name'] ?? 'بدون اسم',
+                                              style: const TextStyle(
+                                                fontSize: 18,
+                                                fontWeight: FontWeight.bold,
+                                                color: Colors.black87,
+                                              ),
+                                            ),
+                                          ),
+                                          Switch(
+                                            value: has,
+                                            onChanged: busy
+                                                ? null
+                                                : (_) => _toggleProfile(p),
+                                            activeColor: Colors.green,
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Row(
+                                        children: [
+                                          Icon(
+                                            has
+                                                ? Icons.timer
+                                                : Icons.timer_off,
+                                            size: 16,
+                                            color: has
+                                                ? Colors.green
+                                                : Colors.grey,
+                                          ),
+                                          const SizedBox(width: 4),
+                                          Expanded(
+                                            child: Text(
+                                              has
+                                                  ? 'المدة: من إيميل المستخدم (5h / 2d / 8h افتراضي)'
+                                                  : 'غير مفعّل',
+                                              style: TextStyle(
+                                                color: has
+                                                    ? Colors.green.shade700
+                                                    : Colors.grey,
+                                                fontWeight: FontWeight.bold,
+                                                fontSize: 12,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        'السرعة: ${p['rate-limit'] ?? 'مفتوح'}',
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          color: Colors.black54,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                  ),
+                ],
+              ),
       ),
     );
   }
