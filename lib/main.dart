@@ -13,6 +13,7 @@ import 'package:printing/printing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:share_plus/share_plus.dart';
 import 'mikrotik.dart';
+import 'package:flutter_timezone/flutter_timezone.dart';
 
 void main() {
   runApp(const MyApp());
@@ -126,7 +127,7 @@ class _LoginScreenState extends State<LoginScreen> {
               child: const Column(children: [
                 Text('VISATIK - فيساتيك', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: Colors.white)),
                 SizedBox(height: 8),
-                Text('Nyala - أحمد - V12.7', style: TextStyle(fontSize: 14, color: Colors.white70)),
+                Text('Nyala - أحمد باده - V12.7', style: TextStyle(fontSize: 14, color: Colors.white70)),
               ]),
             ),
             Padding(
@@ -134,8 +135,15 @@ class _LoginScreenState extends State<LoginScreen> {
               child: Row(children: [
                 _topButton('Login 🔐', true, () {}),
                 const SizedBox(width: 8),
-                _topButton('المحفوظة 📡', false, () { showModalBottomSheet(context: context, builder: (ctx) => _buildSavedList(ctx)); }),
-                const SizedBox(width: 8),
+                _topButton('المحفوظة 📡', false, () {
+  showModalBottomSheet(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setSheetState) => _buildSavedList(ctx, setSheetState),
+    ),
+  );
+}),
+const SizedBox(width: 8),
                 _topButton('سكان 🔍', false, () { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('قيد التطوير'))); }),
               ]),
             ),
@@ -186,6 +194,7 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Widget _buildSavedList(BuildContext context) {
+    Widget _buildSavedList(BuildContext context, [StateSetter? setSheetState]) {
     return Container(
       padding: const EdgeInsets.all(16), height: 400, color: const Color(0xFFF5F5F0),
       child: Column(children: [
@@ -200,12 +209,25 @@ class _LoginScreenState extends State<LoginScreen> {
               child: ListTile(
                 title: Text(r.name.isEmpty ? r.ip : r.name, style: const TextStyle(color: Colors.black87)),
                 subtitle: Text(r.ip, style: const TextStyle(color: Colors.black54)),
-                trailing: IconButton(icon: const Icon(Icons.delete, color: Colors.red), onPressed: () async {
-                  final prefs = await SharedPreferences.getInstance();
-                  savedRouters.removeAt(index);
-                  await prefs.setString('saved_routers', jsonEncode(savedRouters.map((e) => e.toJson()).toList()));
-                  setState(() {}); Navigator.pop(context);
-                }),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      icon: const Icon(Icons.edit, color: Colors.blue),
+                      onPressed: () => _editRouterDialog(index, setSheetState),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.delete, color: Colors.red),
+                      onPressed: () async {
+                        final prefs = await SharedPreferences.getInstance();
+                        savedRouters.removeAt(index);
+                        await prefs.setString('saved_routers', jsonEncode(savedRouters.map((e) => e.toJson()).toList()));
+                        if (mounted) setState(() {});
+                        if (setSheetState != null) setSheetState(() {});
+                      },
+                    ),
+                  ],
+                ),
                 onTap: () {
                   ipController.text = r.ip; userController.text = r.user; passController.text = r.pass; nameController.text = r.name;
                   Navigator.pop(context);
@@ -215,6 +237,84 @@ class _LoginScreenState extends State<LoginScreen> {
           },
         )),
       ]),
+    );
+  }
+
+  Future<void> _editRouterDialog(int index, StateSetter? setSheetState) async {
+    final r = savedRouters[index];
+    final editNameCtrl = TextEditingController(text: r.name);
+    final editIpCtrl = TextEditingController(text: r.ip);
+    final editUserCtrl = TextEditingController(text: r.user);
+    final editPassCtrl = TextEditingController(text: r.pass);
+
+    await showDialog(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          backgroundColor: Colors.white,
+          title: const Text('تعديل الراوتر', style: TextStyle(color: Colors.black87)),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: editNameCtrl,
+                  decoration: const InputDecoration(labelText: 'اسم الراوتر'),
+                  style: const TextStyle(color: Colors.black87),
+                ),
+                TextField(
+                  controller: editIpCtrl,
+                  decoration: const InputDecoration(labelText: 'IP الراوتر'),
+                  keyboardType: TextInputType.number,
+                  style: const TextStyle(color: Colors.black87),
+                ),
+                TextField(
+                  controller: editUserCtrl,
+                  decoration: const InputDecoration(labelText: 'المستخدم'),
+                  style: const TextStyle(color: Colors.black87),
+                ),
+                TextField(
+                  controller: editPassCtrl,
+                  obscureText: true,
+                  decoration: const InputDecoration(labelText: 'كلمة السر'),
+                  style: const TextStyle(color: Colors.black87),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('إلغاء'),
+            ),
+            ElevatedButton(
+              onPressed: () async {
+                final newIp = editIpCtrl.text.trim();
+                if (newIp.isEmpty) return;
+                final updated = SavedRouter(
+                  name: editNameCtrl.text.trim(),
+                  ip: newIp,
+                  user: editUserCtrl.text.trim(),
+                  pass: editPassCtrl.text,
+                );
+                final prefs = await SharedPreferences.getInstance();
+                savedRouters[index] = updated;
+                await prefs.setString('saved_routers', jsonEncode(savedRouters.map((e) => e.toJson()).toList()));
+                if (mounted) setState(() {});
+                if (setSheetState != null) setSheetState(() {});
+                if (mounted) Navigator.pop(ctx);
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('تم تعديل الراوتر'), backgroundColor: Colors.green),
+                  );
+                }
+              },
+              child: const Text('حفظ'),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -316,37 +416,261 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             _statCard('الراوتر', widget.ip),
                           ]),
                           const SizedBox(height: 20),
-                          const Text('📡 البند 2 - هوسبوت', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.black87)),
+                          const Text('📡 - هوسبوت', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.black87)),
                           const SizedBox(height: 10),
-                          _menuItem('👥 المشتركين والباقات', 'المشتركين = الكروت - الباقات = البروفايلات', onTap: () {
-                            Navigator.push(context, MaterialPageRoute(builder: (_) => const SubscribersScreen()));
-                          }),
-                          _menuItem('🎫 بطاقة واحدة', 'إنشاء كرت واحد', onTap: () {
-                            Navigator.push(context, MaterialPageRoute(builder: (_) => const SingleCardScreen()));
-                          }),
-                          _menuItem('⚡ طباعة سريعة', 'إنشاء كروت سريعة + تصدير PDF', onTap: () {
-                            Navigator.push(context, MaterialPageRoute(builder: (_) => const BulkCreateScreen()));
-                          }),
-                          _menuItem('✨ طباعة متقدمة', 'المعاينة فوق أفقي - الطباعة تحت طولي - زر الحقن برة', isSpecial: true, onTap: () {
-                            Navigator.push(context, MaterialPageRoute(builder: (_) => const AdvancedPrintScreen()));
-                          }),
-                          _menuItem('🔐 الصلاحيات', 'تفعيل المراقبة وتنزيل السكربتات', onTap: () {
-                            Navigator.push(context, MaterialPageRoute(builder: (_) => const PermissionsScreen()));
-                          }),
-                          const SizedBox(height: 20),
-                          SizedBox(
-                            width: double.infinity, height: 50,
-                            child: ElevatedButton(
-                              onPressed: () {
-                                MtApi.instance.disconnect();
-                                Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const LoginScreen()));
-                              },
-                              style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFC0392B), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
-                              child: const Text('⬅ رجوع للراوترات', style: TextStyle(fontSize: 18, color: Colors.white)),
-                            ),
+// ==========================================
+// لوحة التحكم
+// ==========================================
+class DashboardScreen extends StatefulWidget {
+  final String ip, name;
+  const DashboardScreen({super.key, required this.ip, required this.name});
+  @override
+  State<DashboardScreen> createState() => _DashboardScreenState();
+}
+
+class _DashboardScreenState extends State<DashboardScreen> {
+  MtSnapshot? snapshot;
+  bool loading = true;
+  String error = '';
+  int _selectedTab = 0; // 0 = هوت سبوت، 1 = يوزر مانيجر
+
+  // حالة الزمن والمنطقة الزمنية
+  String _routerDate = '';
+  String _routerTime = '';
+  String _routerTz = '';
+  String _phoneTz = '';
+  bool _tzMismatch = false;
+  bool _clockLoaded = false;
+  bool _fixingTime = false;
+
+  @override
+  void initState() {
+    super.initState();
+    fetchData();
+  }
+
+  Future<void> fetchData() async {
+    setState(() { loading = true; error = ''; });
+    try {
+      final data = await MtApi.instance.getSnapshot();
+      if (mounted) setState(() { snapshot = data; loading = false; });
+    } catch (e) {
+      if (mounted) setState(() { error = e.toString(); loading = false; });
+    }
+    _loadClock();
+  }
+
+  Future<void> _loadClock() async {
+    try {
+      final clock = await MtApi.instance.getClock();
+      String phoneTz = '';
+      try {
+        phoneTz = await FlutterTimezone.getLocalTimezone();
+      } catch (_) {}
+      if (!mounted) return;
+      if (clock.isNotEmpty) {
+        final c = clock.first;
+        final rTz = (c['time-zone-name'] ?? '').trim();
+        setState(() {
+          _routerDate = (c['date'] ?? '').trim();
+          _routerTime = (c['time'] ?? '').trim();
+          _routerTz = rTz;
+          _phoneTz = phoneTz;
+          _tzMismatch = phoneTz.isNotEmpty &&
+              rTz.isNotEmpty &&
+              rTz.toLowerCase() != phoneTz.toLowerCase();
+          _clockLoaded = true;
+        });
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _fixTimezone() async {
+    if (_fixingTime || _phoneTz.isEmpty) return;
+    setState(() => _fixingTime = true);
+    try {
+      await MtApi.instance.setTimezone(_phoneTz);
+      await _loadClock();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('تم ضبط المنطقة الزمنية إلى $_phoneTz'),
+            backgroundColor: Colors.green,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('فشل ضبط المنطقة: $e'), backgroundColor: Colors.red),
+        );
+      }
+    }
+    if (mounted) setState(() => _fixingTime = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Scaffold(
+        backgroundColor: const Color(0xFFF5F5F0),
+        body: SafeArea(
+          child: Column(
+            children: [
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 16),
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [Color(0xFF6A4C93), Color(0xFF8E44AD)],
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                  ),
+                ),
+                child: const Column(children: [
+                  Text('VISATIK - فيساتيك',
+                      style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: Colors.white)),
+                  SizedBox(height: 8),
+                  Text('تم الاتصال بالراوتر', style: TextStyle(fontSize: 14, color: Colors.white70)),
+                ]),
+              ),
+              Expanded(
+                child: loading
+                    ? const Center(child: CircularProgressIndicator())
+                    : error.isNotEmpty
+                        ? Center(child: Text(error, style: const TextStyle(color: Colors.red)))
+                        : ListView(
+                            padding: const EdgeInsets.all(16),
+                            children: [
+                              const Center(
+                                child: Text('لوحة التحكم - الراوتر',
+                                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.black87)),
+                              ),
+                              const SizedBox(height: 16),
+                              Row(children: [
+                                _statCard('الكروت', '${snapshot?.users ?? 0}'),
+                                const SizedBox(width: 8),
+                                _statCard('المتصلين', '${snapshot?.active ?? 0}'),
+                                const SizedBox(width: 8),
+                                _statCard('الراوتر', widget.ip),
+                              ]),
+                              const SizedBox(height: 12),
+                              // ===== شريط الزمن (رفيع - سطر واحد) =====
+                              if (_clockLoaded) _buildClockStrip(),
+                              const SizedBox(height: 12),
+                              // ===== شريط التابين =====
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: _sectionTab(
+                                      'هوت سبوت',
+                                      Icons.wifi,
+                                      _selectedTab == 0,
+                                      () => setState(() => _selectedTab = 0),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: _sectionTab(
+                                      'يوزر مانيجر',
+                                      Icons.manage_accounts,
+                                      _selectedTab == 1,
+                                      () => setState(() => _selectedTab = 1),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 16),
+                              // ===== محتوى التاب المختار =====
+                              if (_selectedTab == 0) ...[
+  _menuItem('👥 المشتركين والباقات', 'إدارة الكروت والباقات', onTap: () {
+    Navigator.push(context,
+        MaterialPageRoute(builder: (_) => const SubscribersScreen()));
+  }),
+  _menuItem('🎫 بطاقة واحدة', 'كرت واحد', onTap: () {
+    Navigator.push(context,
+        MaterialPageRoute(builder: (_) => const SingleCardScreen()));
+  }),
+  _menuItem('⚡ طباعة سريعة', 'طباعة كروت PDF', onTap: () {
+    Navigator.push(context,
+        MaterialPageRoute(builder: (_) => const BulkCreateScreen()));
+  }),
+  _menuItem('✨ طباعة متقدمة', 'طباعة احترافية بقوالب',
+      isSpecial: true, onTap: () {
+    Navigator.push(context,
+        MaterialPageRoute(builder: (_) => const AdvancedPrintScreen()));
+  }),
+  _menuItem('🔐 الصلاحيات', 'تفعيل الصلاحيات', onTap: () {
+    Navigator.push(context,
+        MaterialPageRoute(builder: (_) => const PermissionsScreen()));
+  }),
+] else ...[
+                                Container(
+                                  padding: const EdgeInsets.all(28),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white,
+                                    borderRadius: BorderRadius.circular(14),
+                                    border: Border.all(color: Colors.grey.shade300),
+                                    boxShadow: [BoxShadow(color: Colors.black12, blurRadius: 4)],
+                                  ),
+                                  child: Column(
+                                    children: [
+                                      Icon(Icons.manage_accounts, size: 72, color: Colors.grey.shade400),
+                                      const SizedBox(height: 14),
+                                      const Text('يوزر مانيجر',
+                                          style: TextStyle(
+                                              fontSize: 20,
+                                              fontWeight: FontWeight.bold,
+                                              color: Colors.black87)),
+                                      const SizedBox(height: 6),
+                                      const Text('MikroTik User Manager (RADIUS)',
+                                          style: TextStyle(fontSize: 13, color: Colors.black54)),
+                                      const SizedBox(height: 16),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFFFFF8E1),
+                                          borderRadius: BorderRadius.circular(20),
+                                          border: Border.all(
+                                              color: const Color(0xFFE6B800), width: 1),
+                                        ),
+                                        child: const Text('قيد التطوير',
+                                            style: TextStyle(
+                                                color: Colors.orange,
+                                                fontWeight: FontWeight.bold,
+                                                fontSize: 12)),
+                                      ),
+                                      const SizedBox(height: 14),
+                                      const Text(
+                                        'سيرفر RADIUS الداخلي (MikroTik User Manager)\nدعم النسختين 6 و 7 — في مرحلة لاحقة',
+                                        textAlign: TextAlign.center,
+                                        style: TextStyle(fontSize: 12, color: Colors.black54),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                              const SizedBox(height: 20),
+                              SizedBox(
+                                width: double.infinity,
+                                height: 50,
+                                child: ElevatedButton(
+                                  onPressed: () {
+                                    MtApi.instance.disconnect();
+                                    Navigator.pushReplacement(context,
+                                        MaterialPageRoute(builder: (_) => const LoginScreen()));
+                                  },
+                                  style: ElevatedButton.styleFrom(
+                                      backgroundColor: const Color(0xFFC0392B),
+                                      shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(10))),
+                                  child: const Text('⬅ رجوع للراوترات',
+                                      style: TextStyle(fontSize: 18, color: Colors.white)),
+                                ),
+                              ),
+                            ],
                           ),
-                        ],
-                      ),
               ),
             ],
           ),
@@ -355,32 +679,144 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
+  // ===== شريط الزمن الرفيع =====
+  Widget _buildClockStrip() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: _tzMismatch ? const Color(0xFFFFF8E1) : Colors.white,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: _tzMismatch ? const Color(0xFFE6B800) : Colors.grey.shade300,
+          width: 1,
+        ),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.access_time,
+              size: 16,
+              color: _tzMismatch ? Colors.orange.shade800 : Colors.black54),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              '$_routerDate   $_routerTime',
+              style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.bold,
+                color: Colors.black87,
+                letterSpacing: 0.5,
+              ),
+            ),
+          ),
+          if (_tzMismatch)
+            GestureDetector(
+              onTap: _fixingTime ? null : _fixTimezone,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFA726),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: _fixingTime
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                      )
+                    : const Text(
+                        'إصلاح',
+                        style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 12),
+                      ),
+              ),
+            )
+          else
+            const Icon(Icons.check_circle, size: 16, color: Colors.green),
+        ],
+      ),
+    );
+  }
+
+  Widget _sectionTab(String title, IconData icon, bool isSelected, VoidCallback onTap) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 14),
+        decoration: BoxDecoration(
+          color: isSelected ? const Color(0xFF6A4C93) : Colors.white,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: isSelected ? const Color(0xFF6A4C93) : Colors.grey.shade300,
+            width: isSelected ? 2 : 1,
+          ),
+          boxShadow: [
+            if (isSelected)
+              BoxShadow(
+                  color: const Color(0xFF6A4C93).withOpacity(0.25),
+                  blurRadius: 6,
+                  offset: const Offset(0, 2)),
+          ],
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, color: isSelected ? Colors.white : Colors.black54, size: 20),
+            const SizedBox(width: 6),
+            Text(
+              title,
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.bold,
+                color: isSelected ? Colors.white : Colors.black54,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _statCard(String title, String value) {
-    return Expanded(child: Container(
-      padding: const EdgeInsets.symmetric(vertical: 16),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12), boxShadow: [BoxShadow(color: Colors.black12, blurRadius: 4)]),
-      child: Column(children: [
-        Text(title, style: const TextStyle(fontSize: 14, color: Colors.black54)),
-        const SizedBox(height: 8),
-        Text(value, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.black87)),
-      ]),
-    ));
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 16),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(12),
+          boxShadow: [BoxShadow(color: Colors.black12, blurRadius: 4)],
+        ),
+        child: Column(children: [
+          Text(title, style: const TextStyle(fontSize: 14, color: Colors.black54)),
+          const SizedBox(height: 8),
+          Text(value,
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.black87)),
+        ]),
+      ),
+    );
   }
 
   Widget _menuItem(String title, String subtitle, {bool isSpecial = false, VoidCallback? onTap}) {
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       decoration: BoxDecoration(
-        color: Colors.white, borderRadius: BorderRadius.circular(12),
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
         border: isSpecial ? Border.all(color: const Color(0xFFFFD700), width: 1.5) : null,
         boxShadow: [BoxShadow(color: Colors.black12, blurRadius: 4)],
       ),
       child: ListTile(
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        title: Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.black87)),
+        title: Text(title,
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.black87)),
         subtitle: Text(subtitle, style: const TextStyle(fontSize: 12, color: Colors.black54)),
         trailing: const Icon(Icons.arrow_back_ios, size: 16, color: Colors.black38),
-        onTap: onTap ?? () { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('قيد التطوير'))); },
+        onTap: onTap ??
+            () {
+              ScaffoldMessenger.of(context)
+                  .showSnackBar(const SnackBar(content: Text('قيد التطوير')));
+            },
       ),
     );
   }
