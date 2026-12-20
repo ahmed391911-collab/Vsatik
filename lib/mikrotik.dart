@@ -646,4 +646,20 @@ class MtApi {
       await _sendCommand('/system/scheduler/remove', args: {'.id': id});
     }
   }
+  // =========================================================
+// [جديد] الزمن والمنطقة الزمنية
+// =========================================================
+
+Future<List<Map<String, String>>> getClock() async {
+  return _sendCommand('/system/clock/print', args: {
+    '.proplist': 'time,date,time-zone-name,gmt-offset,time-zone-autodetect',
+  });
+}
+
+Future<void> setTimezone(String timeZoneName) async {
+  await _sendCommand('/system/clock/set', args: {
+    'time-zone-autodetect': 'no',
+    'time-zone-name': timeZoneName,
+  });
+}
 }
