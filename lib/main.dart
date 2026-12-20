@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+import 'package:flutter/rendering.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -4393,7 +4395,7 @@ class _SingleCardViewScreenState extends State<SingleCardViewScreen> {
     try {
       final boundary = _cardKey.currentContext!.findRenderObject() as RenderRepaintBoundary;
       final image = await boundary.toImage(pixelRatio: 3.0);
-      final byteData = await image.toByteData(format: ImageByteFormat.png);
+      final byteData = await image.toByteData(format:ui.ImageByteFormat.png);
       final bytes = byteData!.buffer.asUint8List();
 
       final dir = Directory.systemTemp;
