@@ -1,19 +1,19 @@
-import 'dart:ui' as ui;
-import 'package:flutter/rendering.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_timezone/flutter_timezone.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'mikrotik.dart';
-import 'package:flutter_timezone/flutter_timezone.dart';
 
 void main() {
   runApp(const MyApp());
@@ -82,7 +82,12 @@ class _LoginScreenState extends State<LoginScreen> {
 
   Future<void> saveRouter() async {
     if (ipController.text.isEmpty) return;
-    final newRouter = SavedRouter(name: nameController.text, ip: ipController.text, user: userController.text, pass: passController.text);
+    final newRouter = SavedRouter(
+      name: nameController.text,
+      ip: ipController.text,
+      user: userController.text,
+      pass: passController.text,
+    );
     final prefs = await SharedPreferences.getInstance();
     savedRouters.add(newRouter);
     await prefs.setString('saved_routers', jsonEncode(savedRouters.map((e) => e.toJson()).toList()));
@@ -93,11 +98,13 @@ class _LoginScreenState extends State<LoginScreen> {
   Future<void> connect() async {
     if (ipController.text.isEmpty) return setState(() => status = 'اكتب IP الراوتر');
     setState(() { busy = true; status = 'جاري الاتصال...'; });
-
-    final result = await MtApi.instance.login(ipController.text.trim(), userController.text.trim(), passController.text.trim());
+    final result = await MtApi.instance.login(
+      ipController.text.trim(),
+      userController.text.trim(),
+      passController.text.trim(),
+    );
     if (!mounted) return;
     setState(() { busy = false; status = result.message; });
-
     if (result.ok) {
       Navigator.push(context, MaterialPageRoute(builder: (_) => DashboardScreen(
         ip: ipController.text.trim(),
@@ -136,15 +143,17 @@ class _LoginScreenState extends State<LoginScreen> {
                 _topButton('Login 🔐', true, () {}),
                 const SizedBox(width: 8),
                 _topButton('المحفوظة 📡', false, () {
-  showModalBottomSheet(
-    context: context,
-    builder: (ctx) => StatefulBuilder(
-      builder: (ctx, setSheetState) => _buildSavedList(ctx, setSheetState),
-    ),
-  );
-}),
-const SizedBox(width: 8),
-                _topButton('سكان 🔍', false, () { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('قيد التطوير'))); }),
+                  showModalBottomSheet(
+                    context: context,
+                    builder: (ctx) => StatefulBuilder(
+                      builder: (ctx, setSheetState) => _buildSavedList(ctx, setSheetState),
+                    ),
+                  );
+                }),
+                const SizedBox(width: 8),
+                _topButton('سكان 🔍', false, () {
+                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('قيد التطوير')));
+                }),
               ]),
             ),
             Expanded(
@@ -167,8 +176,13 @@ const SizedBox(width: 8),
                         width: double.infinity, height: 50,
                         child: ElevatedButton(
                           onPressed: busy ? null : connect,
-                          style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF2e9e5b), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
-                          child: busy ? const CircularProgressIndicator(color: Colors.white) : const Text('اتصال', style: TextStyle(fontSize: 18, color: Colors.white)),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFF2e9e5b),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                          child: busy
+                              ? const CircularProgressIndicator(color: Colors.white)
+                              : const Text('اتصال', style: TextStyle(fontSize: 18, color: Colors.white)),
                         ),
                       ),
                       const SizedBox(height: 8),
@@ -178,7 +192,10 @@ const SizedBox(width: 8),
                         width: double.infinity, height: 50,
                         child: ElevatedButton(
                           onPressed: saveRouter,
-                          style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF6A4C93), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFF6A4C93),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
                           child: const Text('+ حفظ في المحفوظة', style: TextStyle(fontSize: 18, color: Colors.white)),
                         ),
                       ),
@@ -193,49 +210,58 @@ const SizedBox(width: 8),
     );
   }
 
-  Widget _buildSavedList(BuildContext context) {
-    Widget _buildSavedList(BuildContext context, [StateSetter? setSheetState]) {
+  Widget _buildSavedList(BuildContext context, [StateSetter? setSheetState]) {
     return Container(
-      padding: const EdgeInsets.all(16), height: 400, color: const Color(0xFFF5F5F0),
+      padding: const EdgeInsets.all(16),
+      height: 400,
+      color: const Color(0xFFF5F5F0),
       child: Column(children: [
         const Text('الراوترات المحفوظة', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.black87)),
         const SizedBox(height: 10),
-        Expanded(child: savedRouters.isEmpty ? const Center(child: Text('لا توجد راوترات محفوظة')) : ListView.builder(
-          itemCount: savedRouters.length,
-          itemBuilder: (context, index) {
-            final r = savedRouters[index];
-            return Card(
-              color: Colors.white,
-              child: ListTile(
-                title: Text(r.name.isEmpty ? r.ip : r.name, style: const TextStyle(color: Colors.black87)),
-                subtitle: Text(r.ip, style: const TextStyle(color: Colors.black54)),
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    IconButton(
-                      icon: const Icon(Icons.edit, color: Colors.blue),
-                      onPressed: () => _editRouterDialog(index, setSheetState),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.delete, color: Colors.red),
-                      onPressed: () async {
-                        final prefs = await SharedPreferences.getInstance();
-                        savedRouters.removeAt(index);
-                        await prefs.setString('saved_routers', jsonEncode(savedRouters.map((e) => e.toJson()).toList()));
-                        if (mounted) setState(() {});
-                        if (setSheetState != null) setSheetState(() {});
-                      },
-                    ),
-                  ],
+        Expanded(
+          child: savedRouters.isEmpty
+              ? const Center(child: Text('لا توجد راوترات محفوظة'))
+              : ListView.builder(
+                  itemCount: savedRouters.length,
+                  itemBuilder: (context, index) {
+                    final r = savedRouters[index];
+                    return Card(
+                      color: Colors.white,
+                      child: ListTile(
+                        title: Text(r.name.isEmpty ? r.ip : r.name, style: const TextStyle(color: Colors.black87)),
+                        subtitle: Text(r.ip, style: const TextStyle(color: Colors.black54)),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              icon: const Icon(Icons.edit, color: Colors.blue),
+                              onPressed: () => _editRouterDialog(index, setSheetState),
+                            ),
+                            IconButton(
+                              icon: const Icon(Icons.delete, color: Colors.red),
+                              onPressed: () async {
+                                final prefs = await SharedPreferences.getInstance();
+                                savedRouters.removeAt(index);
+                                await prefs.setString('saved_routers',
+                                    jsonEncode(savedRouters.map((e) => e.toJson()).toList()));
+                                if (mounted) setState(() {});
+                                if (setSheetState != null) setSheetState(() {});
+                              },
+                            ),
+                          ],
+                        ),
+                        onTap: () {
+                          ipController.text = r.ip;
+                          userController.text = r.user;
+                          passController.text = r.pass;
+                          nameController.text = r.name;
+                          Navigator.pop(context);
+                        },
+                      ),
+                    );
+                  },
                 ),
-                onTap: () {
-                  ipController.text = r.ip; userController.text = r.user; passController.text = r.pass; nameController.text = r.name;
-                  Navigator.pop(context);
-                },
-              ),
-            );
-          },
-        )),
+        ),
       ]),
     );
   }
@@ -284,10 +310,7 @@ const SizedBox(width: 8),
             ),
           ),
           actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('إلغاء'),
-            ),
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
             ElevatedButton(
               onPressed: () async {
                 final newIp = editIpCtrl.text.trim();
@@ -300,7 +323,8 @@ const SizedBox(width: 8),
                 );
                 final prefs = await SharedPreferences.getInstance();
                 savedRouters[index] = updated;
-                await prefs.setString('saved_routers', jsonEncode(savedRouters.map((e) => e.toJson()).toList()));
+                await prefs.setString('saved_routers',
+                    jsonEncode(savedRouters.map((e) => e.toJson()).toList()));
                 if (mounted) setState(() {});
                 if (setSheetState != null) setSheetState(() {});
                 if (mounted) Navigator.pop(ctx);
@@ -350,7 +374,6 @@ const SizedBox(width: 8),
   }
 }
 
-SizedBox(height: 10),
 // ==========================================
 // لوحة التحكم
 // ==========================================
@@ -365,9 +388,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
   MtSnapshot? snapshot;
   bool loading = true;
   String error = '';
-  int _selectedTab = 0; // 0 = هوت سبوت، 1 = يوزر مانيجر
+  int _selectedTab = 0;
 
-  // حالة الزمن والمنطقة الزمنية
   String _routerDate = '';
   String _routerTime = '';
   String _routerTz = '';
@@ -377,10 +399,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   bool _fixingTime = false;
 
   @override
-  void initState() {
-    super.initState();
-    fetchData();
-  }
+  void initState() { super.initState(); fetchData(); }
 
   Future<void> fetchData() async {
     setState(() { loading = true; error = ''; });
@@ -398,7 +417,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
       final clock = await MtApi.instance.getClock();
       String phoneTz = '';
       try {
-        phoneTz = await FlutterTimezone.getLocalTimezone();
+        final dynamic tz = await FlutterTimezone.getLocalTimezone();
+        if (tz is String) {
+          phoneTz = tz;
+        } else {
+          phoneTz = (tz.identifier ?? tz.toString()).toString();
+        }
       } catch (_) {}
       if (!mounted) return;
       if (clock.isNotEmpty) {
@@ -409,9 +433,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           _routerTime = (c['time'] ?? '').trim();
           _routerTz = rTz;
           _phoneTz = phoneTz;
-          _tzMismatch = phoneTz.isNotEmpty &&
-              rTz.isNotEmpty &&
-              rTz.toLowerCase() != phoneTz.toLowerCase();
+          _tzMismatch = phoneTz.isNotEmpty && rTz.isNotEmpty && rTz.toLowerCase() != phoneTz.toLowerCase();
           _clockLoaded = true;
         });
       }
@@ -426,10 +448,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       await _loadClock();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('تم ضبط المنطقة الزمنية إلى $_phoneTz'),
-            backgroundColor: Colors.green,
-          ),
+          SnackBar(content: Text('تم ضبط المنطقة الزمنية إلى $_phoneTz'), backgroundColor: Colors.green),
         );
       }
     } catch (e) {
@@ -462,8 +481,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   ),
                 ),
                 child: const Column(children: [
-                  Text('VISATIK - فيساتيك',
-                      style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: Colors.white)),
+                  Text('VISATIK - فيساتيك', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: Colors.white)),
                   SizedBox(height: 8),
                   Text('تم الاتصال بالراوتر', style: TextStyle(fontSize: 14, color: Colors.white70)),
                 ]),
@@ -476,10 +494,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         : ListView(
                             padding: const EdgeInsets.all(16),
                             children: [
-                              const Center(
-                                child: Text('لوحة التحكم - الراوتر',
-                                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.black87)),
-                              ),
+                              const Center(child: Text('لوحة التحكم - الراوتر', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.black87))),
                               const SizedBox(height: 16),
                               Row(children: [
                                 _statCard('الكروت', '${snapshot?.users ?? 0}'),
@@ -489,10 +504,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                 _statCard('الراوتر', widget.ip),
                               ]),
                               const SizedBox(height: 12),
-                              // ===== شريط الزمن (رفيع - سطر واحد) =====
                               if (_clockLoaded) _buildClockStrip(),
                               const SizedBox(height: 12),
-                              // ===== شريط التابين =====
                               Row(
                                 children: [
                                   Expanded(
@@ -515,30 +528,23 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                 ],
                               ),
                               const SizedBox(height: 16),
-                              // ===== محتوى التاب المختار =====
                               if (_selectedTab == 0) ...[
-  _menuItem('👥 المشتركين والباقات', 'إدارة الكروت والباقات', onTap: () {
-    Navigator.push(context,
-        MaterialPageRoute(builder: (_) => const SubscribersScreen()));
-  }),
-  _menuItem('🎫 بطاقة واحدة', 'كرت واحد', onTap: () {
-    Navigator.push(context,
-        MaterialPageRoute(builder: (_) => const SingleCardScreen()));
-  }),
-  _menuItem('⚡ طباعة سريعة', 'طباعة كروت PDF', onTap: () {
-    Navigator.push(context,
-        MaterialPageRoute(builder: (_) => const BulkCreateScreen()));
-  }),
-  _menuItem('✨ طباعة متقدمة', 'طباعة احترافية بقوالب',
-      isSpecial: true, onTap: () {
-    Navigator.push(context,
-        MaterialPageRoute(builder: (_) => const AdvancedPrintScreen()));
-  }),
-  _menuItem('🔐 الصلاحيات', 'تفعيل الصلاحيات', onTap: () {
-    Navigator.push(context,
-        MaterialPageRoute(builder: (_) => const PermissionsScreen()));
-  }),
-] else ...[
+                                _menuItem('👥 المشتركين والباقات', 'إدارة الكروت والباقات', onTap: () {
+                                  Navigator.push(context, MaterialPageRoute(builder: (_) => const SubscribersScreen()));
+                                }),
+                                _menuItem('🎫 بطاقة واحدة', 'كرت واحد', onTap: () {
+                                  Navigator.push(context, MaterialPageRoute(builder: (_) => const SingleCardScreen()));
+                                }),
+                                _menuItem('⚡ طباعة سريعة', 'طباعة كروت PDF', onTap: () {
+                                  Navigator.push(context, MaterialPageRoute(builder: (_) => const BulkCreateScreen()));
+                                }),
+                                _menuItem('✨ طباعة متقدمة', 'طباعة احترافية بقوالب', isSpecial: true, onTap: () {
+                                  Navigator.push(context, MaterialPageRoute(builder: (_) => const AdvancedPrintScreen()));
+                                }),
+                                _menuItem('🔐 الصلاحيات', 'تفعيل الصلاحيات', onTap: () {
+                                  Navigator.push(context, MaterialPageRoute(builder: (_) => const PermissionsScreen()));
+                                }),
+                              ] else ...[
                                 Container(
                                   padding: const EdgeInsets.all(28),
                                   decoration: BoxDecoration(
@@ -551,28 +557,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                     children: [
                                       Icon(Icons.manage_accounts, size: 72, color: Colors.grey.shade400),
                                       const SizedBox(height: 14),
-                                      const Text('يوزر مانيجر',
-                                          style: TextStyle(
-                                              fontSize: 20,
-                                              fontWeight: FontWeight.bold,
-                                              color: Colors.black87)),
+                                      const Text('يوزر مانيجر', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.black87)),
                                       const SizedBox(height: 6),
-                                      const Text('MikroTik User Manager (RADIUS)',
-                                          style: TextStyle(fontSize: 13, color: Colors.black54)),
+                                      const Text('MikroTik User Manager (RADIUS)', style: TextStyle(fontSize: 13, color: Colors.black54)),
                                       const SizedBox(height: 16),
                                       Container(
                                         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
                                         decoration: BoxDecoration(
                                           color: const Color(0xFFFFF8E1),
                                           borderRadius: BorderRadius.circular(20),
-                                          border: Border.all(
-                                              color: const Color(0xFFE6B800), width: 1),
+                                          border: Border.all(color: const Color(0xFFE6B800), width: 1),
                                         ),
-                                        child: const Text('قيد التطوير',
-                                            style: TextStyle(
-                                                color: Colors.orange,
-                                                fontWeight: FontWeight.bold,
-                                                fontSize: 12)),
+                                        child: const Text('قيد التطوير', style: TextStyle(color: Colors.orange, fontWeight: FontWeight.bold, fontSize: 12)),
                                       ),
                                       const SizedBox(height: 14),
                                       const Text(
@@ -591,15 +587,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                 child: ElevatedButton(
                                   onPressed: () {
                                     MtApi.instance.disconnect();
-                                    Navigator.pushReplacement(context,
-                                        MaterialPageRoute(builder: (_) => const LoginScreen()));
+                                    Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const LoginScreen()));
                                   },
                                   style: ElevatedButton.styleFrom(
-                                      backgroundColor: const Color(0xFFC0392B),
-                                      shape: RoundedRectangleBorder(
-                                          borderRadius: BorderRadius.circular(10))),
-                                  child: const Text('⬅ رجوع للراوترات',
-                                      style: TextStyle(fontSize: 18, color: Colors.white)),
+                                    backgroundColor: const Color(0xFFC0392B),
+                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                                  ),
+                                  child: const Text('⬅ رجوع للراوترات', style: TextStyle(fontSize: 18, color: Colors.white)),
                                 ),
                               ),
                             ],
@@ -612,7 +606,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  // ===== شريط الزمن الرفيع =====
   Widget _buildClockStrip() {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -626,19 +619,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
       ),
       child: Row(
         children: [
-          Icon(Icons.access_time,
-              size: 16,
-              color: _tzMismatch ? Colors.orange.shade800 : Colors.black54),
+          Icon(Icons.access_time, size: 16, color: _tzMismatch ? Colors.orange.shade800 : Colors.black54),
           const SizedBox(width: 6),
           Expanded(
             child: Text(
               '$_routerDate   $_routerTime',
-              style: const TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.bold,
-                color: Colors.black87,
-                letterSpacing: 0.5,
-              ),
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Colors.black87, letterSpacing: 0.5),
             ),
           ),
           if (_tzMismatch)
@@ -651,18 +637,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   borderRadius: BorderRadius.circular(6),
                 ),
                 child: _fixingTime
-                    ? const SizedBox(
-                        width: 14,
-                        height: 14,
-                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                      )
-                    : const Text(
-                        'إصلاح',
-                        style: TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 12),
-                      ),
+                    ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                    : const Text('إصلاح', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12)),
               ),
             )
           else
@@ -686,10 +662,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ),
           boxShadow: [
             if (isSelected)
-              BoxShadow(
-                  color: const Color(0xFF6A4C93).withOpacity(0.25),
-                  blurRadius: 6,
-                  offset: const Offset(0, 2)),
+              BoxShadow(color: const Color(0xFF6A4C93).withOpacity(0.25), blurRadius: 6, offset: const Offset(0, 2)),
           ],
         ),
         child: Row(
@@ -699,11 +672,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             const SizedBox(width: 6),
             Text(
               title,
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.bold,
-                color: isSelected ? Colors.white : Colors.black54,
-              ),
+              style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: isSelected ? Colors.white : Colors.black54),
             ),
           ],
         ),
@@ -712,22 +681,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Widget _statCard(String title, String value) {
-    return Expanded(
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 16),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(12),
-          boxShadow: [BoxShadow(color: Colors.black12, blurRadius: 4)],
-        ),
-        child: Column(children: [
-          Text(title, style: const TextStyle(fontSize: 14, color: Colors.black54)),
-          const SizedBox(height: 8),
-          Text(value,
-              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.black87)),
-        ]),
-      ),
-    );
+    return Expanded(child: Container(
+      padding: const EdgeInsets.symmetric(vertical: 16),
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12), boxShadow: [BoxShadow(color: Colors.black12, blurRadius: 4)]),
+      child: Column(children: [
+        Text(title, style: const TextStyle(fontSize: 14, color: Colors.black54)),
+        const SizedBox(height: 8),
+        Text(value, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.black87)),
+      ]),
+    ));
   }
 
   Widget _menuItem(String title, String subtitle, {bool isSpecial = false, VoidCallback? onTap}) {
@@ -741,15 +703,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
       ),
       child: ListTile(
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        title: Text(title,
-            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.black87)),
+        title: Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.black87)),
         subtitle: Text(subtitle, style: const TextStyle(fontSize: 12, color: Colors.black54)),
         trailing: const Icon(Icons.arrow_back_ios, size: 16, color: Colors.black38),
-        onTap: onTap ??
-            () {
-              ScaffoldMessenger.of(context)
-                  .showSnackBar(const SnackBar(content: Text('قيد التطوير')));
-            },
+        onTap: onTap ?? () {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('قيد التطوير')));
+        },
       ),
     );
   }
