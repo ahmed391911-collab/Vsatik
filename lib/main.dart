@@ -350,74 +350,7 @@ const SizedBox(width: 8),
   }
 }
 
-// ==========================================
-// لوحة التحكم
-// ==========================================
-class DashboardScreen extends StatefulWidget {
-  final String ip, name;
-  const DashboardScreen({super.key, required this.ip, required this.name});
-  @override
-  State<DashboardScreen> createState() => _DashboardScreenState();
-}
-
-class _DashboardScreenState extends State<DashboardScreen> {
-  MtSnapshot? snapshot;
-  bool loading = true;
-  String error = '';
-
-  @override
-  void initState() { super.initState(); fetchData(); }
-
-  Future<void> fetchData() async {
-    setState(() { loading = true; error = ''; });
-    try {
-      final data = await MtApi.instance.getSnapshot();
-      if (mounted) setState(() { snapshot = data; loading = false; });
-    } catch (e) {
-      if (mounted) setState(() { error = e.toString(); loading = false; });
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Directionality(
-      textDirection: TextDirection.rtl,
-      child: Scaffold(
-        backgroundColor: const Color(0xFFF5F5F0),
-        body: SafeArea(
-          child: Column(
-            children: [
-              Container(
-                width: double.infinity, padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 16),
-                decoration: const BoxDecoration(
-                  gradient: LinearGradient(colors: [Color(0xFF6A4C93), Color(0xFF8E44AD)], begin: Alignment.topCenter, end: Alignment.bottomCenter),
-                ),
-                child: const Column(children: [
-                  Text('VISATIK - فيساتيك', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: Colors.white)),
-                  SizedBox(height: 8),
-                  Text('تم الاتصال بالراوتر', style: TextStyle(fontSize: 14, color: Colors.white70)),
-                ]),
-              ),
-              Expanded(
-                child: loading
-                  ? const Center(child: CircularProgressIndicator())
-                  : error.isNotEmpty
-                    ? Center(child: Text(error, style: const TextStyle(color: Colors.red)))
-                    : ListView(
-                        padding: const EdgeInsets.all(16),
-                        children: [
-                          const Center(child: Text('لوحة التحكم - الراوتر', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.black87))),
-                          const SizedBox(height: 16),
-                          Row(children: [
-                            _statCard('الكروت', '${snapshot?.users ?? 0}'),
-                            const SizedBox(width: 8),
-                            _statCard('المتصلين', '${snapshot?.active ?? 0}'),
-                            const SizedBox(width: 8),
-                            _statCard('الراوتر', widget.ip),
-                          ]),
-                          const SizedBox(height: 20),
-                          const Text('📡 - هوسبوت', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.black87)),
-                          const SizedBox(height: 10),
+SizedBox(height: 10),
 // ==========================================
 // لوحة التحكم
 // ==========================================
