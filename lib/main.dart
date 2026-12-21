@@ -14,6 +14,9 @@ import 'package:printing/printing.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'mikrotik.dart';
+import 'package:device_info_plus/device_info_plus.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:http/http.dart' as http;
 
 void main() {
   runApp(const MyApp());
@@ -32,7 +35,7 @@ class MyApp extends StatelessWidget {
         primaryColor: const Color(0xFF6A4C93),
         fontFamily: 'Cairo',
       ),
-      home: const LoginScreen(),
+      home: const ActivationGate(),
     );
   }
 }
@@ -4895,6 +4898,273 @@ class _SingleCardViewScreenState extends State<SingleCardViewScreen> {
                   foregroundColor: Colors.black87,
                   minimumSize: const Size(double.infinity, 48),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+// ==========================================
+// التفعيل عبر Cloudflare
+// ==========================================
+const String kActivationWorkerUrl = 'https://visatik-auth.ahmed-3919.workers.dev';
+const Duration kActivationCacheDays = Duration(days: 7);
+
+class ActivationService {
+  static const _storage = FlutterSecureStorage();
+  static const _tokenKey = 'visatik_activation_token';
+  static const _lastCheckKey = 'visatik_activation_last_check';
+
+  static Future<String> getDeviceId() async {
+    try {
+      final plugin = DeviceInfoPlugin();
+      final android = await plugin.androidInfo;
+      return android.id;
+    } catch (_) {
+      return 'unknown-device';
+    }
+  }
+
+  static Future<Map<String, dynamic>> activate() async {
+    final deviceId = await getDeviceId();
+    try {
+      final resp = await http
+          .post(
+            Uri.parse('$kActivationWorkerUrl/activate'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'deviceId': deviceId, 'version': '1.0.0'}),
+          )
+          .timeout(const Duration(seconds: 15));
+      if (resp.statusCode == 200) {
+        final data = jsonDecode(resp.body) as Map<String, dynamic>;
+        if (data['allowed'] == true) {
+          await _storage.write(key: _tokenKey, value: 'active');
+          await _storage.write(
+            key: _lastCheckKey,
+            value: DateTime.now().millisecondsSinceEpoch.toString(),
+          );
+        }
+        return data;
+      }
+      return {'allowed': false, 'reason': 'server_error_${resp.statusCode}'};
+    } catch (e) {
+      return {'allowed': false, 'reason': 'network_error', 'message': '$e'};
+    }
+  }
+
+  static Future<bool> isActivatedLocally() async {
+    try {
+      final token = await _storage.read(key: _tokenKey);
+      if (token != 'active') return false;
+      final lastStr = await _storage.read(key: _lastCheckKey);
+      if (lastStr == null) return false;
+      final last = int.tryParse(lastStr) ?? 0;
+      final age = DateTime.now().millisecondsSinceEpoch - last;
+      return age < kActivationCacheDays.inMilliseconds;
+    } catch (_) {
+      return false;
+    }
+  }
+}
+
+class ActivationGate extends StatefulWidget {
+  const ActivationGate({super.key});
+  @override
+  State<ActivationGate> createState() => _ActivationGateState();
+}
+
+class _ActivationGateState extends State<ActivationGate> {
+  bool _checking = true;
+  bool _activated = false;
+  String? _denialReason;
+
+  @override
+  void initState() {
+    super.initState();
+    _checkActivation();
+  }
+
+  Future<void> _checkActivation() async {
+    setState(() {
+      _checking = true;
+      _denialReason = null;
+    });
+    final local = await ActivationService.isActivatedLocally();
+    if (local) {
+      if (!mounted) return;
+      setState(() {
+        _checking = false;
+        _activated = true;
+      });
+      return;
+    }
+    final result = await ActivationService.activate();
+    if (!mounted) return;
+    setState(() {
+      _checking = false;
+      _activated = result['allowed'] == true;
+      _denialReason = result['reason']?.toString();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_checking) {
+      return const Scaffold(
+        backgroundColor: Color(0xFFF5F5F0),
+        body: Center(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              CircularProgressIndicator(),
+              SizedBox(height: 16),
+              Text('جاري التحقق من التفعيل...',
+                  style: TextStyle(fontWeight: FontWeight.bold)),
+            ],
+          ),
+        ),
+      );
+    }
+    if (_activated) return const LoginScreen();
+    return ActivationScreen(reason: _denialReason, onRetry: _checkActivation);
+  }
+}
+
+class ActivationScreen extends StatefulWidget {
+  final String? reason;
+  final VoidCallback onRetry;
+  const ActivationScreen({super.key, this.reason, required this.onRetry});
+  @override
+  State<ActivationScreen> createState() => _ActivationScreenState();
+}
+
+class _ActivationScreenState extends State<ActivationScreen> {
+  String _deviceId = '...';
+
+  @override
+  void initState() {
+    super.initState();
+    ActivationService.getDeviceId().then((id) {
+      if (mounted) setState(() => _deviceId = id);
+    });
+  }
+
+  String _reasonLabel(String? reason) {
+    switch (reason) {
+      case 'not_registered':
+        return 'هذا الجهاز غير مسجّل — أرسل المعرّف للمطوّر للتفعيل';
+      case 'inactive':
+        return 'الحساب معطّل';
+      case 'missing_device_id':
+        return 'خطأ في قراءة معرّف الجهاز';
+      case 'network_error':
+        return 'لا يوجد إنترنت — تحقق من الاتصال ثم أعد المحاولة';
+      default:
+        return reason ?? 'التفعيل مطلوب';
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Scaffold(
+        backgroundColor: const Color(0xFFF5F5F0),
+        body: SafeArea(
+          child: ListView(
+            padding: const EdgeInsets.all(20),
+            children: [
+              const SizedBox(height: 20),
+              const Icon(Icons.lock, size: 72, color: Color(0xFF6A4C93)),
+              const SizedBox(height: 16),
+              const Text('التفعيل مطلوب',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.black87)),
+              const SizedBox(height: 8),
+              Text(
+                _reasonLabel(widget.reason),
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 13, color: Colors.black54),
+              ),
+              const SizedBox(height: 24),
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: Colors.grey.shade300),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('معرّف الجهاز (Device ID):',
+                        style: TextStyle(fontSize: 13, color: Colors.black54)),
+                    const SizedBox(height: 8),
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF5F5F0),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: SelectableText(
+                        _deviceId,
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.bold,
+                          fontFamily: 'monospace',
+                          color: Colors.black87,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      width: double.infinity,
+                      height: 46,
+                      child: ElevatedButton.icon(
+                        icon: const Icon(Icons.copy),
+                        label: const Text('نسخ المعرّف'),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF6A4C93),
+                          foregroundColor: Colors.white,
+                        ),
+                        onPressed: () async {
+                          await Clipboard.setData(ClipboardData(text: _deviceId));
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('تم نسخ المعرّف')),
+                            );
+                          }
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+              const Text(
+                'أرسل المعرّف أعلاه للمطوّر لتفعيل الجهاز، ثم اضغط إعادة المحاولة.',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 13, color: Colors.black54),
+              ),
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                height: 50,
+                child: ElevatedButton.icon(
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('إعادة المحاولة',
+                      style: TextStyle(fontSize: 16)),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF2E9E5B),
+                    foregroundColor: Colors.white,
+                  ),
+                  onPressed: widget.onRetry,
                 ),
               ),
             ],
