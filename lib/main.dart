@@ -725,7 +725,8 @@ class SubscribersScreen extends StatefulWidget {
   State<SubscribersScreen> createState() => _SubscribersScreenState();
 }
 
-class _SubscribersScreenState extends State<SubscribersScreen> with SingleTickerProviderStateMixin {
+class _SubscribersScreenState extends State<SubscribersScreen>
+    with SingleTickerProviderStateMixin {
   late TabController _tabController;
 
   List<Map<String, String>> users = [];
@@ -744,12 +745,17 @@ class _SubscribersScreenState extends State<SubscribersScreen> with SingleTicker
   void initState() {
     super.initState();
     _tabController = TabController(length: 2, vsync: this);
-    _tabController.addListener(() { if (_tabController.indexIsChanging) setState(() {}); });
+    _tabController.addListener(() {
+      if (_tabController.indexIsChanging) setState(() {});
+    });
     fetchData();
   }
 
   @override
-  void dispose() { _tabController.dispose(); super.dispose(); }
+  void dispose() {
+    _tabController.dispose();
+    super.dispose();
+  }
 
   Future<void> fetchData() async {
     setState(() => loading = true);
@@ -774,15 +780,46 @@ class _SubscribersScreenState extends State<SubscribersScreen> with SingleTicker
     }
   }
 
+  // ✅ تصنيف "المنتهي": معطّل OR حجم مستهلك OR زمن منتهى
+  bool _isExpired(Map<String, String> u) {
+    final isDisabled = u['disabled'] == 'true';
+
+    final bytesIn = int.tryParse(u['bytes-in'] ?? '0') ?? 0;
+    final bytesOut = int.tryParse(u['bytes-out'] ?? '0') ?? 0;
+    final totalBytes = bytesIn + bytesOut;
+    final limitBytes = int.tryParse(u['limit-bytes-total'] ?? '0') ?? 0;
+    final isSizeExpired = limitBytes > 0 && totalBytes >= limitBytes;
+
+    bool isTimeExpired = false;
+    final comment = u['comment'] ?? '';
+    final expIdx = comment.indexOf('exp=');
+    if (expIdx >= 0) {
+      try {
+        final endIdx = comment.indexOf(' |', expIdx);
+        final expStr = comment
+            .substring(expIdx + 4, endIdx > 0 ? endIdx : comment.length)
+            .trim();
+        final expDate = DateTime.tryParse(expStr);
+        if (expDate != null && DateTime.now().isAfter(expDate)) {
+          isTimeExpired = true;
+        }
+      } catch (_) {}
+    }
+
+    return isDisabled || isSizeExpired || isTimeExpired;
+  }
+
   int get totalCount => users.length;
-  int get expiredCount => users.where((u) => u['disabled'] == 'true' && (u['comment'] ?? '').contains('exp=')).length;
+  int get expiredCount => users.where((u) => _isExpired(u)).length;
   int get usedCount => users.where((u) {
         final bIn = int.tryParse(u['bytes-in'] ?? '0') ?? 0;
         final bOut = int.tryParse(u['bytes-out'] ?? '0') ?? 0;
         return bIn > 0 || bOut > 0;
       }).length;
   int get disabledCount => users.where((u) => u['disabled'] == 'true').length;
-  int get openCount => users.where((u) => (u['limit-uptime'] == '0s' || u['limit-uptime'] == '')).length;
+  int get openCount => users
+      .where((u) => (u['limit-uptime'] == '0s' || u['limit-uptime'] == ''))
+      .length;
 
   List<Map<String, String>> get filteredUsers {
     return users.where((u) {
@@ -803,14 +840,13 @@ class _SubscribersScreenState extends State<SubscribersScreen> with SingleTicker
 
       final isDisabled = u['disabled'] == 'true';
       final isOnline = activeUsers.any((a) => (a['user'] ?? '').trim().toLowerCase() == name);
-      final hasExpired = (u['comment'] ?? '').contains('exp=');
       final bIn = int.tryParse(u['bytes-in'] ?? '0') ?? 0;
       final bOut = int.tryParse(u['bytes-out'] ?? '0') ?? 0;
       final hasUsage = isOnline || bIn > 0 || bOut > 0;
       final isOpen = (u['limit-uptime'] == '0s' || u['limit-uptime'] == '');
 
       if (currentFilter == 'active') return isOnline;
-      if (currentFilter == 'expired') return isDisabled && hasExpired;
+      if (currentFilter == 'expired') return _isExpired(u);
       if (currentFilter == 'disabled') return isDisabled;
       if (currentFilter == 'used') return hasUsage;
       if (currentFilter == 'unused') return !hasUsage;
@@ -822,7 +858,10 @@ class _SubscribersScreenState extends State<SubscribersScreen> with SingleTicker
 
   Future<void> executeAction(String action, List<String> ids) async {
     if (ids.isEmpty) return;
-    setState(() { isProcessing = true; processMessage = 'جاري تنفيذ العملية...'; });
+    setState(() {
+      isProcessing = true;
+      processMessage = 'جاري تنفيذ العملية...';
+    });
 
     int completed = 0;
     int failed = 0;
@@ -834,7 +873,9 @@ class _SubscribersScreenState extends State<SubscribersScreen> with SingleTicker
         if (action == 'reset') await MtApi.instance.resetUserCounters(id);
         if (action == 'disable') await MtApi.instance.setUserDisabled(id, true);
         completed++;
-      } catch (e) { failed++; }
+      } catch (e) {
+        failed++;
+      }
 
       if (mounted) setState(() => processMessage = 'تمت $completed من $total...');
       await Future.delayed(const Duration(milliseconds: 100));
@@ -863,13 +904,28 @@ class _SubscribersScreenState extends State<SubscribersScreen> with SingleTicker
         textDirection: TextDirection.rtl,
         child: AlertDialog(
           backgroundColor: Colors.white,
-          title: Text(isEdit ? 'تعديل الباقة' : 'إضافة باقة جديدة', style: const TextStyle(color: Colors.black87)),
+          title: Text(isEdit ? 'تعديل الباقة' : 'إضافة باقة جديدة',
+              style: const TextStyle(color: Colors.black87)),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'اسم الباقة'), style: const TextStyle(color: Colors.black87)),
-              TextField(controller: rateCtrl, decoration: const InputDecoration(labelText: 'السرعة (رفع/تنزيل)'), style: const TextStyle(color: Colors.black87), textDirection: TextDirection.ltr),
-              TextField(controller: usersCtrl, decoration: const InputDecoration(labelText: 'عدد الأجهزة'), style: const TextStyle(color: Colors.black87), keyboardType: TextInputType.number),
+              TextField(
+                controller: nameCtrl,
+                decoration: const InputDecoration(labelText: 'اسم الباقة'),
+                style: const TextStyle(color: Colors.black87),
+              ),
+              TextField(
+                controller: rateCtrl,
+                decoration: const InputDecoration(labelText: 'السرعة (رفع/تنزيل)'),
+                style: const TextStyle(color: Colors.black87),
+                textDirection: TextDirection.ltr,
+              ),
+              TextField(
+                controller: usersCtrl,
+                decoration: const InputDecoration(labelText: 'عدد الأجهزة'),
+                style: const TextStyle(color: Colors.black87),
+                keyboardType: TextInputType.number,
+              ),
             ],
           ),
           actions: [
@@ -881,12 +937,18 @@ class _SubscribersScreenState extends State<SubscribersScreen> with SingleTicker
                 Navigator.pop(context);
                 setState(() => loading = true);
                 try {
-                  if (isEdit) await MtApi.instance.updateProfile(profile['.id']!, name, rateCtrl.text.trim(), usersCtrl.text.trim());
-                  else await MtApi.instance.addProfile(name, rateCtrl.text.trim(), usersCtrl.text.trim());
+                  if (isEdit) {
+                    await MtApi.instance.updateProfile(
+                        profile['.id']!, name, rateCtrl.text.trim(), usersCtrl.text.trim());
+                  } else {
+                    await MtApi.instance.addProfile(
+                        name, rateCtrl.text.trim(), usersCtrl.text.trim());
+                  }
                   fetchData();
                 } catch (e) {
                   if (mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('خطأ: $e')));
+                    ScaffoldMessenger.of(context)
+                        .showSnackBar(SnackBar(content: Text('خطأ: $e')));
                     setState(() => loading = false);
                   }
                 }
@@ -900,52 +962,104 @@ class _SubscribersScreenState extends State<SubscribersScreen> with SingleTicker
   }
 
   void _showEditUserDialog(Map<String, String> user) {
-    final profileCtrl = TextEditingController(text: user['profile']);
     final passwordCtrl = TextEditingController(text: user['password']);
     final commentCtrl = TextEditingController(text: user['comment']);
+    String? selectedProfile = user['profile'];
+    if (!profiles.any((p) => p['name'] == selectedProfile)) {
+      selectedProfile = null;
+    }
 
     showDialog(
       context: context,
-      builder: (context) => Directionality(
-        textDirection: TextDirection.rtl,
-        child: AlertDialog(
-          backgroundColor: Colors.white,
-          title: Text('تعديل: ${user['name']}', style: const TextStyle(color: Colors.black87)),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                DropdownButtonFormField<String>(
-                  value: profiles.any((p) => p['name'] == profileCtrl.text) ? profileCtrl.text : null,
-                  decoration: const InputDecoration(labelText: 'الباقة'),
-                  dropdownColor: Colors.white,
-                  items: profiles.map((p) => DropdownMenuItem(value: p['name'], child: Text(p['name'] ?? ''))).toList(),
-                  onChanged: (val) => profileCtrl.text = val ?? '',
-                ),
-                const SizedBox(height: 10),
-                TextField(controller: passwordCtrl, decoration: const InputDecoration(labelText: 'كلمة السر'), style: const TextStyle(color: Colors.black87)),
-                const SizedBox(height: 10),
-                TextField(controller: commentCtrl, decoration: const InputDecoration(labelText: 'الملاحظات'), style: const TextStyle(color: Colors.black87)),
-              ],
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => Directionality(
+          textDirection: TextDirection.rtl,
+          child: AlertDialog(
+            backgroundColor: Colors.white,
+            title: Text('تعديل: ${user['name']}',
+                style: const TextStyle(color: Colors.black87)),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  DropdownButtonFormField<String>(
+                    value: selectedProfile,
+                    decoration: const InputDecoration(labelText: 'الباقة'),
+                    dropdownColor: Colors.white,
+                    items: profiles
+                        .map((p) => DropdownMenuItem(
+                              value: p['name'],
+                              child: Text(p['name'] ?? ''),
+                            ))
+                        .toList(),
+                    onChanged: (val) {
+                      setDialogState(() => selectedProfile = val);
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: passwordCtrl,
+                    decoration: const InputDecoration(labelText: 'كلمة السر'),
+                    style: const TextStyle(color: Colors.black87),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: commentCtrl,
+                    decoration: const InputDecoration(labelText: 'الملاحظات'),
+                    style: const TextStyle(color: Colors.black87),
+                  ),
+                ],
+              ),
             ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('إلغاء'),
+              ),
+              ElevatedButton(
+                onPressed: () async {
+                  if (selectedProfile == null || selectedProfile!.isEmpty) {
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('اختر باقة أولاً'),
+                          backgroundColor: Colors.orange,
+                        ),
+                      );
+                    }
+                    return;
+                  }
+                  Navigator.pop(ctx);
+                  setState(() => loading = true);
+                  try {
+                    await MtApi.instance.updateUser(
+                      user['.id']!,
+                      selectedProfile!,
+                      passwordCtrl.text,
+                      commentCtrl.text,
+                    );
+                    await fetchData();
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('تم التعديل بنجاح'),
+                          backgroundColor: Colors.green,
+                        ),
+                      );
+                    }
+                  } catch (e) {
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text('خطأ: $e'), backgroundColor: Colors.red),
+                      );
+                    }
+                    if (mounted) setState(() => loading = false);
+                  }
+                },
+                child: const Text('حفظ'),
+              ),
+            ],
           ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
-            ElevatedButton(
-              onPressed: () async {
-                Navigator.pop(context);
-                setState(() => loading = true);
-                try {
-                  await MtApi.instance.updateUser(user['.id']!, profileCtrl.text, passwordCtrl.text, commentCtrl.text);
-                  fetchData();
-                } catch (e) {
-                  if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('خطأ: $e')));
-                  setState(() => loading = false);
-                }
-              },
-              child: const Text('حفظ'),
-            ),
-          ],
         ),
       ),
     );
@@ -968,7 +1082,10 @@ class _SubscribersScreenState extends State<SubscribersScreen> with SingleTicker
             indicatorColor: Colors.white,
             labelColor: Colors.white,
             unselectedLabelColor: Colors.white70,
-            tabs: const [Tab(text: 'المشتركين (الكروت)'), Tab(text: 'الباقات (البروفايلات)')],
+            tabs: const [
+              Tab(text: 'المشتركين (الكروت)'),
+              Tab(text: 'الباقات (البروفايلات)')
+            ],
           ),
         ),
         floatingActionButton: _tabController.index == 1
@@ -984,20 +1101,36 @@ class _SubscribersScreenState extends State<SubscribersScreen> with SingleTicker
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceAround,
                   children: [
-                    Text('تم تحديد ${selectedUserIds.length}', style: const TextStyle(color: Colors.black87, fontWeight: FontWeight.bold)),
-                    IconButton(icon: const Icon(Icons.delete, color: Colors.red), onPressed: () => executeAction('delete', selectedUserIds.toList())),
-                    IconButton(icon: const Icon(Icons.refresh, color: Colors.green), onPressed: () => executeAction('reset', selectedUserIds.toList())),
-                    IconButton(icon: const Icon(Icons.block, color: Colors.orange), onPressed: () => executeAction('disable', selectedUserIds.toList())),
+                    Text('تم تحديد ${selectedUserIds.length}',
+                        style: const TextStyle(
+                            color: Colors.black87, fontWeight: FontWeight.bold)),
+                    IconButton(
+                        icon: const Icon(Icons.delete, color: Colors.red),
+                        onPressed: () =>
+                            executeAction('delete', selectedUserIds.toList())),
+                    IconButton(
+                        icon: const Icon(Icons.refresh, color: Colors.green),
+                        onPressed: () =>
+                            executeAction('reset', selectedUserIds.toList())),
+                    IconButton(
+                        icon: const Icon(Icons.block, color: Colors.orange),
+                        onPressed: () =>
+                            executeAction('disable', selectedUserIds.toList())),
                   ],
                 ),
               )
             : null,
         body: isProcessing
-            ? Center(child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                const CircularProgressIndicator(),
-                const SizedBox(height: 20),
-                Text(processMessage, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-              ]))
+            ? Center(
+                child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                    const CircularProgressIndicator(),
+                    const SizedBox(height: 20),
+                    Text(processMessage,
+                        style: const TextStyle(
+                            fontSize: 18, fontWeight: FontWeight.bold)),
+                  ]))
             : TabBarView(
                 controller: _tabController,
                 children: [
@@ -1031,30 +1164,52 @@ class _SubscribersScreenState extends State<SubscribersScreen> with SingleTicker
                       Padding(
                         padding: const EdgeInsets.all(8.0),
                         child: Row(children: [
-                          Expanded(child: TextField(
+                          Expanded(
+                              child: TextField(
                             style: const TextStyle(color: Colors.black87),
                             decoration: InputDecoration(
                               hintText: 'بحث...',
-                              prefixIcon: const Icon(Icons.search, color: Colors.black54),
-                              filled: true, fillColor: Colors.white,
-                              border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                              prefixIcon:
+                                  const Icon(Icons.search, color: Colors.black54),
+                              filled: true,
+                              fillColor: Colors.white,
+                              border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(10)),
                             ),
                             onChanged: (val) => setState(() => searchQuery = val),
                           )),
                           const SizedBox(width: 8),
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 8),
-                            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10)),
+                            decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(10)),
                             child: DropdownButton<String>(
-                              value: searchField, underline: const SizedBox(), dropdownColor: Colors.white,
-                              icon: const Icon(Icons.filter_list, color: Colors.black54),
+                              value: searchField,
+                              underline: const SizedBox(),
+                              dropdownColor: Colors.white,
+                              icon: const Icon(Icons.filter_list,
+                                  color: Colors.black54),
                               items: const [
-                                DropdownMenuItem(value: 'name', child: Text('بالاسم', style: TextStyle(color: Colors.black87))),
-                                DropdownMenuItem(value: 'profile', child: Text('بالباقة', style: TextStyle(color: Colors.black87))),
-                                DropdownMenuItem(value: 'comment', child: Text('بالملاحظات', style: TextStyle(color: Colors.black87))),
-                                DropdownMenuItem(value: 'all', child: Text('الكل', style: TextStyle(color: Colors.black87))),
+                                DropdownMenuItem(
+                                    value: 'name',
+                                    child: Text('بالاسم',
+                                        style: TextStyle(color: Colors.black87))),
+                                DropdownMenuItem(
+                                    value: 'profile',
+                                    child: Text('بالباقة',
+                                        style: TextStyle(color: Colors.black87))),
+                                DropdownMenuItem(
+                                    value: 'comment',
+                                    child: Text('بالملاحظات',
+                                        style: TextStyle(color: Colors.black87))),
+                                DropdownMenuItem(
+                                    value: 'all',
+                                    child: Text('الكل',
+                                        style: TextStyle(color: Colors.black87))),
                               ],
-                              onChanged: (val) => setState(() => searchField = val ?? 'name'),
+                              onChanged: (val) =>
+                                  setState(() => searchField = val ?? 'name'),
                             ),
                           ),
                         ]),
@@ -1062,11 +1217,17 @@ class _SubscribersScreenState extends State<SubscribersScreen> with SingleTicker
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 8.0),
                         child: CheckboxListTile(
-                          title: const Text('تحديد الكل (الظاهر فقط)', style: TextStyle(color: Colors.black87)),
-                          value: filtered.isNotEmpty && selectedUserIds.containsAll(filtered.map((u) => u['.id'])),
+                          title: const Text('تحديد الكل (الظاهر فقط)',
+                              style: TextStyle(color: Colors.black87)),
+                          value: filtered.isNotEmpty &&
+                              selectedUserIds
+                                  .containsAll(filtered.map((u) => u['.id'])),
                           onChanged: (val) {
-                            if (val == true) setState(() => selectedUserIds.addAll(filtered.map((u) => u['.id']!).toList()));
-                            else setState(() => selectedUserIds.clear());
+                            if (val == true)
+                              setState(() => selectedUserIds.addAll(
+                                  filtered.map((u) => u['.id']!).toList()));
+                            else
+                              setState(() => selectedUserIds.clear());
                           },
                           controlAffinity: ListTileControlAffinity.leading,
                           dense: true,
@@ -1076,31 +1237,48 @@ class _SubscribersScreenState extends State<SubscribersScreen> with SingleTicker
                         child: loading
                             ? const Center(child: CircularProgressIndicator())
                             : filtered.isEmpty
-                                ? const Center(child: Text('لا يوجد مشتركين مطابقين للبحث'))
+                                ? const Center(
+                                    child: Text('لا يوجد مشتركين مطابقين للبحث'))
                                 : ListView.builder(
-                                    padding: EdgeInsets.fromLTRB(8, 0, 8, 8 + MediaQuery.of(context).padding.bottom),
+                                    padding: EdgeInsets.fromLTRB(8, 0, 8,
+                                        8 + MediaQuery.of(context).padding.bottom),
                                     itemCount: filtered.length,
                                     itemBuilder: (context, index) {
                                       final user = filtered[index];
                                       final isSelected = selectedUserIds.contains(user['.id']);
                                       final isDisabled = user['disabled'] == 'true';
-                                      final name = (user['name'] ?? '').trim().toLowerCase();
-                                      final isOnline = activeUsers.any((a) => (a['user'] ?? '').trim().toLowerCase() == name);
+                                      final name = (user['name'] ?? '')
+                                          .trim()
+                                          .toLowerCase();
+                                      final isOnline = activeUsers.any((a) =>
+                                          (a['user'] ?? '').trim().toLowerCase() ==
+                                          name);
 
-                                      final bytesIn = int.tryParse(user['bytes-in'] ?? '0') ?? 0;
-                                      final bytesOut = int.tryParse(user['bytes-out'] ?? '0') ?? 0;
+                                      final bytesIn =
+                                          int.tryParse(user['bytes-in'] ?? '0') ?? 0;
+                                      final bytesOut =
+                                          int.tryParse(user['bytes-out'] ?? '0') ?? 0;
                                       final totalBytes = bytesIn + bytesOut;
-                                      final limitBytes = int.tryParse(user['limit-bytes-total'] ?? '0') ?? 0;
-                                      final remainingBytes = limitBytes > totalBytes ? limitBytes - totalBytes : 0;
+                                      final limitBytes = int.tryParse(
+                                              user['limit-bytes-total'] ?? '0') ??
+                                          0;
+                                      final remainingBytes = limitBytes > totalBytes
+                                          ? limitBytes - totalBytes
+                                          : 0;
 
-                                      String fmt(int bytes) => '${(bytes / 1048576).toStringAsFixed(1)} ميجا';
+                                      String fmt(int bytes) =>
+                                          '${(bytes / 1048576).toStringAsFixed(1)} ميجا';
 
                                       final comment = user['comment'] ?? '';
                                       final expIdx = comment.indexOf('exp=');
                                       String expTime = 'غير محدد';
                                       if (expIdx >= 0) {
                                         final endIdx = comment.indexOf(' |', expIdx);
-                                        expTime = comment.substring(expIdx + 4, endIdx > 0 ? endIdx : comment.length);
+                                        expTime = comment.substring(
+                                            expIdx + 4,
+                                            endIdx > 0
+                                                ? endIdx
+                                                : comment.length);
                                       }
 
                                       return Card(
@@ -1108,67 +1286,135 @@ class _SubscribersScreenState extends State<SubscribersScreen> with SingleTicker
                                         margin: const EdgeInsets.only(bottom: 8),
                                         shape: RoundedRectangleBorder(
                                           borderRadius: BorderRadius.circular(10),
-                                          side: BorderSide(color: isSelected ? const Color(0xFF6A4C93) : Colors.transparent, width: 2),
+                                          side: BorderSide(
+                                              color: isSelected
+                                                  ? const Color(0xFF6A4C93)
+                                                  : Colors.transparent,
+                                              width: 2),
                                         ),
                                         child: Padding(
                                           padding: const EdgeInsets.all(12),
                                           child: Column(
-                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
                                             children: [
                                               Row(children: [
                                                 Checkbox(
                                                   value: isSelected,
                                                   onChanged: (val) {
                                                     setState(() {
-                                                      if (val == true) selectedUserIds.add(user['.id']!);
-                                                      else selectedUserIds.remove(user['.id']);
+                                                      if (val == true)
+                                                        selectedUserIds.add(user['.id']!);
+                                                      else
+                                                        selectedUserIds.remove(user['.id']);
                                                     });
                                                   },
                                                 ),
-                                                Text(user['name'] ?? 'بدون اسم', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.black87)),
+                                                Text(
+                                                    user['name'] ?? 'بدون اسم',
+                                                    style: const TextStyle(
+                                                        fontSize: 18,
+                                                        fontWeight: FontWeight.bold,
+                                                        color: Colors.black87)),
                                                 const Spacer(),
                                                 Container(
-                                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                          horizontal: 8,
+                                                          vertical: 4),
                                                   decoration: BoxDecoration(
-                                                    color: isDisabled ? Colors.grey : (isOnline ? Colors.green : Colors.blue),
-                                                    borderRadius: BorderRadius.circular(20),
+                                                    color: isDisabled
+                                                        ? Colors.grey
+                                                        : (isOnline
+                                                            ? Colors.green
+                                                            : Colors.blue),
+                                                    borderRadius:
+                                                        BorderRadius.circular(20),
                                                   ),
                                                   child: Text(
-                                                    isDisabled ? 'معطل' : (isOnline ? 'متصل' : 'يعمل'),
-                                                    style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold),
+                                                    isDisabled
+                                                        ? 'معطل'
+                                                        : (isOnline
+                                                            ? 'متصل'
+                                                            : 'يعمل'),
+                                                    style: const TextStyle(
+                                                        color: Colors.white,
+                                                        fontSize: 12,
+                                                        fontWeight:
+                                                            FontWeight.bold),
                                                   ),
                                                 ),
                                               ]),
                                               const Divider(),
                                               Row(
-                                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                                mainAxisAlignment:
+                                                    MainAxisAlignment.spaceBetween,
                                                 children: [
-                                                  Text('الباقة: ${user['profile']}', style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.black87)),
-                                                  const Icon(Icons.vpn_key, color: Colors.orange, size: 18),
+                                                  Text(
+                                                      'الباقة: ${user['profile']}',
+                                                      style: const TextStyle(
+                                                          fontWeight:
+                                                              FontWeight.bold,
+                                                          color: Colors.black87)),
+                                                  const Icon(Icons.vpn_key,
+                                                      color: Colors.orange, size: 18),
                                                 ],
                                               ),
                                               const SizedBox(height: 8),
                                               Row(
-                                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                                mainAxisAlignment:
+                                                    MainAxisAlignment.spaceBetween,
                                                 children: [
-                                                  Text('المتبقي: ${limitBytes > 0 ? fmt(remainingBytes) : 'مفتوح'}', style: const TextStyle(color: Colors.blue)),
-                                                  Text('المستهلك: ${fmt(totalBytes)}', style: const TextStyle(color: Colors.blueGrey)),
+                                                  Text(
+                                                      'المتبقي: ${limitBytes > 0 ? fmt(remainingBytes) : 'مفتوح'}',
+                                                      style: const TextStyle(
+                                                          color: Colors.blue)),
+                                                  Text('المستهلك: ${fmt(totalBytes)}',
+                                                      style: const TextStyle(
+                                                          color: Colors.blueGrey)),
                                                 ],
                                               ),
                                               const SizedBox(height: 4),
                                               Row(
-                                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                                mainAxisAlignment:
+                                                    MainAxisAlignment.spaceBetween,
                                                 children: [
-                                                  Text('الصلاحية: ${user['limit-uptime'] ?? 'مفتوح'}', style: const TextStyle(color: Colors.green, fontSize: 12)),
-                                                  Text('الانتهاء: $expTime', style: const TextStyle(color: Colors.red, fontSize: 12)),
+                                                  Text(
+                                                      'الصلاحية: ${user['limit-uptime'] ?? 'مفتوح'}',
+                                                      style: const TextStyle(
+                                                          color: Colors.green,
+                                                          fontSize: 12)),
+                                                  Text('الانتهاء: $expTime',
+                                                      style: const TextStyle(
+                                                          color: Colors.red,
+                                                          fontSize: 12)),
                                                 ],
                                               ),
                                               Row(
-                                                mainAxisAlignment: MainAxisAlignment.end,
+                                                mainAxisAlignment:
+                                                    MainAxisAlignment.end,
                                                 children: [
-                                                  IconButton(icon: const Icon(Icons.edit, color: Colors.blue, size: 20), onPressed: () => _showEditUserDialog(user)),
-                                                  IconButton(icon: const Icon(Icons.refresh, color: Colors.green, size: 20), onPressed: () => executeAction('reset', [user['.id']!])),
-                                                  IconButton(icon: const Icon(Icons.delete, color: Colors.red, size: 20), onPressed: () => executeAction('delete', [user['.id']!])),
+                                                  IconButton(
+                                                      icon: const Icon(Icons.edit,
+                                                          color: Colors.blue,
+                                                          size: 20),
+                                                      onPressed: () =>
+                                                          _showEditUserDialog(user)),
+                                                  IconButton(
+                                                      icon: const Icon(
+                                                          Icons.refresh,
+                                                          color: Colors.green,
+                                                          size: 20),
+                                                      onPressed: () =>
+                                                          executeAction('reset',
+                                                              [user['.id']!])),
+                                                  IconButton(
+                                                      icon: const Icon(Icons.delete,
+                                                          color: Colors.red,
+                                                          size: 20),
+                                                      onPressed: () =>
+                                                          executeAction('delete',
+                                                              [user['.id']!])),
                                                 ],
                                               ),
                                             ],
@@ -1190,9 +1436,12 @@ class _SubscribersScreenState extends State<SubscribersScreen> with SingleTicker
                           style: const TextStyle(color: Colors.black87),
                           decoration: InputDecoration(
                             hintText: 'بحث في الباقات...',
-                            prefixIcon: const Icon(Icons.search, color: Colors.black54),
-                            filled: true, fillColor: Colors.white,
-                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                            prefixIcon:
+                                const Icon(Icons.search, color: Colors.black54),
+                            filled: true,
+                            fillColor: Colors.white,
+                            border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(10)),
                           ),
                           onChanged: (val) => setState(() => searchQuery = val),
                         ),
@@ -1203,7 +1452,8 @@ class _SubscribersScreenState extends State<SubscribersScreen> with SingleTicker
                             : profiles.isEmpty
                                 ? const Center(child: Text('لا توجد باقات'))
                                 : ListView.builder(
-                                    padding: EdgeInsets.fromLTRB(8, 0, 8, 8 + MediaQuery.of(context).padding.bottom),
+                                    padding: EdgeInsets.fromLTRB(8, 0, 8,
+                                        8 + MediaQuery.of(context).padding.bottom),
                                     itemCount: profiles.length,
                                     itemBuilder: (context, index) {
                                       final profile = profiles[index];
@@ -1213,19 +1463,32 @@ class _SubscribersScreenState extends State<SubscribersScreen> with SingleTicker
                                         child: Padding(
                                           padding: const EdgeInsets.all(12),
                                           child: Column(
-                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
                                             children: [
                                               Row(
-                                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                                mainAxisAlignment:
+                                                    MainAxisAlignment.spaceBetween,
                                                 children: [
-                                                  Text(profile['name'] ?? 'بدون اسم', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.black87)),
+                                                  Text(
+                                                      profile['name'] ?? 'بدون اسم',
+                                                      style: const TextStyle(
+                                                          fontSize: 18,
+                                                          fontWeight:
+                                                              FontWeight.bold,
+                                                          color: Colors.black87)),
                                                   ElevatedButton(
-                                                    onPressed: () => _showPackageDialog(profile),
+                                                    onPressed: () =>
+                                                        _showPackageDialog(profile),
                                                     style: ElevatedButton.styleFrom(
-                                                      backgroundColor: const Color(0xFFD1A3FF),
+                                                      backgroundColor:
+                                                          const Color(0xFFD1A3FF),
                                                       foregroundColor: Colors.black,
-                                                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                                                      minimumSize: const Size(0, 30),
+                                                      padding:
+                                                          const EdgeInsets.symmetric(
+                                                              horizontal: 12),
+                                                      minimumSize:
+                                                          const Size(0, 30),
                                                     ),
                                                     child: const Text('تعديل'),
                                                   ),
@@ -1233,14 +1496,24 @@ class _SubscribersScreenState extends State<SubscribersScreen> with SingleTicker
                                               ),
                                               const SizedBox(height: 8),
                                               Row(
-                                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                                mainAxisAlignment:
+                                                    MainAxisAlignment.spaceBetween,
                                                 children: [
-                                                  Text('السرعة: ${profile['rate-limit'] ?? 'مفتوح'}', style: const TextStyle(color: Colors.black54)),
-                                                  Text('المتشاركون: ${profile['shared-users'] ?? '1'}', style: const TextStyle(color: Colors.black54)),
+                                                  Text(
+                                                      'السرعة: ${profile['rate-limit'] ?? 'مفتوح'}',
+                                                      style: const TextStyle(
+                                                          color: Colors.black54)),
+                                                  Text(
+                                                      'المتشاركون: ${profile['shared-users'] ?? '1'}',
+                                                      style: const TextStyle(
+                                                          color: Colors.black54)),
                                                 ],
                                               ),
                                               const SizedBox(height: 4),
-                                              const Text('نظام الصلاحية: مفعل', style: TextStyle(color: Colors.green, fontSize: 12)),
+                                              const Text('نظام الصلاحية: مفعل',
+                                                  style: TextStyle(
+                                                      color: Colors.green,
+                                                      fontSize: 12)),
                                             ],
                                           ),
                                         ),
@@ -1266,12 +1539,15 @@ class _SubscribersScreenState extends State<SubscribersScreen> with SingleTicker
         decoration: BoxDecoration(
           color: isSelected ? color.withOpacity(0.2) : Colors.white,
           borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: isSelected ? color : Colors.grey.shade300, width: 2),
+          border: Border.all(
+              color: isSelected ? color : Colors.grey.shade300, width: 2),
         ),
         child: Column(children: [
           Text(title, style: TextStyle(fontSize: 12, color: Colors.grey.shade700)),
           const SizedBox(height: 4),
-          Text('$count', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: color)),
+          Text('$count',
+              style: TextStyle(
+                  fontSize: 16, fontWeight: FontWeight.bold, color: color)),
         ]),
       ),
     );
@@ -1282,10 +1558,13 @@ class _SubscribersScreenState extends State<SubscribersScreen> with SingleTicker
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 4),
       child: FilterChip(
-        label: Text(label), selected: isSelected,
+        label: Text(label),
+        selected: isSelected,
         onSelected: (val) => setState(() => currentFilter = value),
-        backgroundColor: Colors.white, selectedColor: const Color(0xFF6A4C93),
-        labelStyle: TextStyle(color: isSelected ? Colors.white : Colors.black54),
+        backgroundColor: Colors.white,
+        selectedColor: const Color(0xFF6A4C93),
+        labelStyle:
+            TextStyle(color: isSelected ? Colors.white : Colors.black54),
       ),
     );
   }
@@ -2295,6 +2574,7 @@ class BuiltInTemplate {
   final PdfColor pdfC1;
   final PdfColor pdfC2;
   final PdfColor pdfBorder;
+  final String? assetPath;
 
   const BuiltInTemplate({
     required this.id,
@@ -2305,6 +2585,7 @@ class BuiltInTemplate {
     required this.pdfC1,
     required this.pdfC2,
     required this.pdfBorder,
+    this.assetPath,
   });
 }
 
@@ -2361,6 +2642,12 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
   final colsCtrl = TextEditingController(text: '4');
   final rowsCtrl = TextEditingController(text: '10');
 
+  // حقول PDF المستقلة (للـ PDF فقط — لا تؤثر على الميكروتيك)
+  final pdfDurationCtrl = TextEditingController();
+  final pdfSizeCtrl = TextEditingController();
+  final priceCtrl = TextEditingController(text: '');
+  final noteCtrl = TextEditingController(text: '');
+
   String profile = '';
   String durationUnit = 'h';
   String sizeUnit = 'G';
@@ -2413,6 +2700,66 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
       c1: Color(0xFFFFFFFF), c2: Color(0xFFF8F9FA), border: Color(0xFF424242),
       pdfC1: PdfColors.white, pdfC2: PdfColor.fromInt(0xFFF8F9FA), pdfBorder: PdfColor.fromInt(0xFF424242),
     ),
+    BuiltInTemplate(
+      id: 't9', name: '2 GB',
+      c1: Color(0xFFFFFFFF), c2: Color(0xFFF5F9FF), border: Color(0xFF1565C0),
+      pdfC1: PdfColors.white, pdfC2: PdfColor.fromInt(0xFFF5F9FF), pdfBorder: PdfColor.fromInt(0xFF1565C0),
+      assetPath: 'assets/templates/tpl_1.png',
+    ),
+    BuiltInTemplate(
+      id: 't10', name: '10 GB',
+      c1: Color(0xFFFFFFFF), c2: Color(0xFFF5F9FF), border: Color(0xFF1565C0),
+      pdfC1: PdfColors.white, pdfC2: PdfColor.fromInt(0xFFF5F9FF), pdfBorder: PdfColor.fromInt(0xFF1565C0),
+      assetPath: 'assets/templates/tpl_2.png',
+    ),
+    BuiltInTemplate(
+      id: 't11', name: '30 GB',
+      c1: Color(0xFFFFFFFF), c2: Color(0xFFF5F9FF), border: Color(0xFF1565C0),
+      pdfC1: PdfColors.white, pdfC2: PdfColor.fromInt(0xFFF5F9FF), pdfBorder: PdfColor.fromInt(0xFF1565C0),
+      assetPath: 'assets/templates/tpl_3.png',
+    ),
+    BuiltInTemplate(
+      id: 't12', name: '1 GB',
+      c1: Color(0xFFFFFFFF), c2: Color(0xFFF5F9FF), border: Color(0xFF1565C0),
+      pdfC1: PdfColors.white, pdfC2: PdfColor.fromInt(0xFFF5F9FF), pdfBorder: PdfColor.fromInt(0xFF1565C0),
+      assetPath: 'assets/templates/tpl_4.png',
+    ),
+    BuiltInTemplate(
+      id: 't13', name: 'سهم أزرق',
+      c1: Color(0xFFFFFFFF), c2: Color(0xFFF5F9FF), border: Color(0xFF1565C0),
+      pdfC1: PdfColors.white, pdfC2: PdfColor.fromInt(0xFFF5F9FF), pdfBorder: PdfColor.fromInt(0xFF1565C0),
+      assetPath: 'assets/templates/tpl_5.png',
+    ),
+    BuiltInTemplate(
+      id: 't14', name: 'سهم يمين',
+      c1: Color(0xFFFFFFFF), c2: Color(0xFFF5F9FF), border: Color(0xFF1565C0),
+      pdfC1: PdfColors.white, pdfC2: PdfColor.fromInt(0xFFF5F9FF), pdfBorder: PdfColor.fromInt(0xFF1565C0),
+      assetPath: 'assets/templates/tpl_6.png',
+    ),
+    BuiltInTemplate(
+      id: 't15', name: 'WiFi يسار',
+      c1: Color(0xFFFFFFFF), c2: Color(0xFFFFFFFF), border: Color(0xFF424242),
+      pdfC1: PdfColors.white, pdfC2: PdfColors.white, pdfBorder: PdfColor.fromInt(0xFF424242),
+      assetPath: 'assets/templates/tpl_7.png',
+    ),
+    BuiltInTemplate(
+      id: 't16', name: 'WiFi موجة',
+      c1: Color(0xFFFFFFFF), c2: Color(0xFFFFFFFF), border: Color(0xFF212121),
+      pdfC1: PdfColors.white, pdfC2: PdfColors.white, pdfBorder: PdfColor.fromInt(0xFF212121),
+      assetPath: 'assets/templates/tpl_8.png',
+    ),
+    BuiltInTemplate(
+      id: 't17', name: 'إطار أزرق',
+      c1: Color(0xFFFFFFFF), c2: Color(0xFFF5F9FF), border: Color(0xFF1565C0),
+      pdfC1: PdfColors.white, pdfC2: PdfColor.fromInt(0xFFF5F9FF), pdfBorder: PdfColor.fromInt(0xFF1565C0),
+      assetPath: 'assets/templates/tpl_9.png',
+    ),
+    BuiltInTemplate(
+      id: 't18', name: 'WiFi يمين',
+      c1: Color(0xFFFFFFFF), c2: Color(0xFFFFFFFF), border: Color(0xFF424242),
+      pdfC1: PdfColors.white, pdfC2: PdfColors.white, pdfBorder: PdfColor.fromInt(0xFF424242),
+      assetPath: 'assets/templates/tpl_10.png',
+    ),
   ];
 
   bool generating = false;
@@ -2427,17 +2774,22 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
   double passX = 0.28, passY = 0.58;
   double timeX = 0.08, timeY = 0.78;
   double dataX = 0.58, dataY = 0.78;
+  double priceX = 0.08, priceY = 0.85;
+  double noteX = 0.05, noteY = 0.92;
 
   bool showName = true;
   bool showCode = true;
   bool showPass = false;
   bool showTime = true;
   bool showData = true;
+  bool showPrice = false;
+  bool showNote = false;
 
   String selectedElement = 'code';
 
   Map<String, double> fontSizes = {
     'name': 13.0, 'code': 18.0, 'pass': 12.0, 'time': 11.0, 'data': 11.0,
+    'price': 12.0, 'note': 10.0,
   };
 
   Map<String, Color> fontColors = {
@@ -2446,6 +2798,8 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
     'pass': Colors.red.shade800,
     'time': Colors.black87,
     'data': Colors.green.shade900,
+    'price': Colors.deepOrange,
+    'note': Colors.black54,
   };
 
   double previewW = 0, previewH = 0;
@@ -2456,6 +2810,29 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
   Future<void> _initAll() async {
     await _loadSavedTemplates();
     await _loadProfiles();
+    _syncPdfDuration();
+    _syncPdfSize();
+    _loadNextBatch();
+  }
+
+  void _syncPdfDuration() {
+    final dv = durationCtrl.text.trim().isEmpty ? '0' : durationCtrl.text.trim();
+    final dl = durationUnit == 'h' ? 'ساعة' : 'يوم';
+    pdfDurationCtrl.text = '$dv $dl';
+  }
+
+  void _syncPdfSize() {
+    final sv = sizeCtrl.text.trim().isEmpty ? '0' : sizeCtrl.text.trim();
+    final sl = sizeUnit == 'G' ? 'جيجا' : 'ميجا';
+    pdfSizeCtrl.text = '$sv $sl';
+  }
+
+  Future<void> _loadNextBatch() async {
+    try {
+      final routerKey = MtApi.instance.lastHost ?? 'unknown';
+      final next = await BatchCounterService.nextBatch(routerKey);
+      if (mounted) setState(() => batchCtrl.text = next.toString());
+    } catch (_) {}
   }
 
   Future<void> _loadSavedTemplates() async {
@@ -2524,6 +2901,8 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
     if (c == Colors.red.shade800) return PdfColors.red800;
     if (c == Colors.green.shade900 || c == Colors.green.shade800) return PdfColors.green900;
     if (c == const Color(0xFF6A4C93)) return PdfColors.purple800;
+    if (c == Colors.deepOrange) return PdfColors.orange900;
+    if (c == Colors.black54) return PdfColors.grey700;
     return PdfColors.black;
   }
 
@@ -2614,6 +2993,8 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
             : null,
       );
 
+      final activeBuiltIn = builtInTemplates[selectedBuiltinIndex];
+
       pw.MemoryImage? customBgImage;
       if (selectedTemplateType == 'custom' &&
           selectedCustomSlot >= 0 &&
@@ -2622,9 +3003,12 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
         if (f.existsSync()) {
           customBgImage = pw.MemoryImage(await f.readAsBytes());
         }
+      } else if (selectedTemplateType == 'builtin' && activeBuiltIn.assetPath != null) {
+        try {
+          final data = await rootBundle.load(activeBuiltIn.assetPath!);
+          customBgImage = pw.MemoryImage(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
+        } catch (_) {}
       }
-
-      final activeBuiltIn = builtInTemplates[selectedBuiltinIndex];
 
       const double pdfW = 595.28;
       const double pdfH = 841.89;
@@ -2644,6 +3028,11 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
 
       final durLabel = durationUnit == 'h' ? 'ساعة' : 'يوم';
       final sizeLabel = sizeUnit == 'G' ? 'جيجا' : 'ميجا';
+
+      final String pdfDurDisplay = pdfDurationCtrl.text.trim();
+      final String pdfSizeDisplay = pdfSizeCtrl.text.trim();
+      final String priceDisplay = priceCtrl.text.trim();
+      final String noteDisplay = noteCtrl.text.trim();
 
       for (int pageStart = 0; pageStart < generatedCards.length; pageStart += perPage) {
         final pageSlice = generatedCards.sublist(
@@ -2714,7 +3103,7 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
                                     ),
                                   ),
                                 ),
-                              if (showPass && passwordMode != 'none' && pass.isNotEmpty)
+                              if (showPass && passwordMode == 'different' && pass.isNotEmpty && pass != code)
                                 pw.Positioned(
                                   left: passX * cardW, top: passY * cardH,
                                   child: pw.Text(
@@ -2726,13 +3115,13 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
                                     ),
                                   ),
                                 ),
-                              if (showTime && durVal > 0)
+                              if (showTime && pdfDurDisplay.isNotEmpty)
                                 pw.Positioned(
                                   left: timeX * cardW, top: timeY * cardH,
                                   child: pw.Directionality(
                                     textDirection: pw.TextDirection.rtl,
                                     child: pw.Text(
-                                      '$durVal $durLabel',
+                                      pdfDurDisplay,
                                       style: pw.TextStyle(
                                         fontSize: (fontSizes['time']! * scaleFactor).clamp(5.0, 18.0),
                                         fontWeight: pw.FontWeight.bold,
@@ -2741,17 +3130,47 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
                                     ),
                                   ),
                                 ),
-                              if (showData && sizeVal > 0)
+                              if (showData && pdfSizeDisplay.isNotEmpty)
                                 pw.Positioned(
                                   left: dataX * cardW, top: dataY * cardH,
                                   child: pw.Directionality(
                                     textDirection: pw.TextDirection.rtl,
                                     child: pw.Text(
-                                      '$sizeVal $sizeLabel',
+                                      pdfSizeDisplay,
                                       style: pw.TextStyle(
                                         fontSize: (fontSizes['data']! * scaleFactor).clamp(5.0, 18.0),
                                         fontWeight: pw.FontWeight.bold,
                                         color: _toPdfColor(fontColors['data']!),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              if (showPrice && priceDisplay.isNotEmpty)
+                                pw.Positioned(
+                                  left: priceX * cardW, top: priceY * cardH,
+                                  child: pw.Directionality(
+                                    textDirection: pw.TextDirection.rtl,
+                                    child: pw.Text(
+                                      priceDisplay,
+                                      style: pw.TextStyle(
+                                        fontSize: (fontSizes['price']! * scaleFactor).clamp(5.0, 18.0),
+                                        fontWeight: pw.FontWeight.bold,
+                                        color: _toPdfColor(fontColors['price']!),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              if (showNote && noteDisplay.isNotEmpty)
+                                pw.Positioned(
+                                  left: noteX * cardW, top: noteY * cardH,
+                                  child: pw.Directionality(
+                                    textDirection: pw.TextDirection.rtl,
+                                    child: pw.Text(
+                                      noteDisplay,
+                                      style: pw.TextStyle(
+                                        fontSize: (fontSizes['note']! * scaleFactor).clamp(5.0, 18.0),
+                                        fontWeight: pw.FontWeight.bold,
+                                        color: _toPdfColor(fontColors['note']!),
                                       ),
                                     ),
                                   ),
@@ -2778,6 +3197,14 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
         durVal: durVal, durLabel: durLabel,
         sizeVal: sizeVal, sizeLabel: sizeLabel,
       );
+
+      try {
+        final usedBatch = int.tryParse(batchCtrl.text.trim()) ?? 1;
+        final routerKey = MtApi.instance.lastHost ?? 'unknown';
+        await BatchCounterService.setUsedBatch(routerKey, usedBatch);
+        final next = await BatchCounterService.nextBatch(routerKey);
+        if (mounted) setState(() => batchCtrl.text = next.toString());
+      } catch (_) {}
 
       if (mounted) {
         setState(() {
@@ -2850,7 +3277,7 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
                     style: TextStyle(fontWeight: FontWeight.bold)),
                 onTap: () async {
                   Navigator.pop(ctx);
-                  await Printing.sharePdf(bytes: bytes, filename: 'visatik_cards.pdf');
+                  await Printing.sharePdf(bytes: bytes, filename: '${batch.title}.pdf');
                 },
               ),
               ListTile(
@@ -2988,8 +3415,8 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
                       child: ListView(
                         padding: EdgeInsets.fromLTRB(12, 12, 12, 12 + MediaQuery.of(context).padding.bottom),
                         children: [
-                          const Text('1. قوالب جاهزة مدمجة (8 تصاميم):',
-                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Color(0xFF6A4C93))),
+                          Text('1. قوالب جاهزة مدمجة (${builtInTemplates.length} تصاميم):',
+                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Color(0xFF6A4C93))),
                           const SizedBox(height: 8),
                           GridView.builder(
                             shrinkWrap: true,
@@ -3002,6 +3429,7 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
                             itemBuilder: (_, i) {
                               final t = builtInTemplates[i];
                               final isSel = selectedTemplateType == 'builtin' && selectedBuiltinIndex == i;
+                              final hasAsset = t.assetPath != null;
                               return GestureDetector(
                                 onTap: () async {
                                   setState(() {
@@ -3013,29 +3441,50 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
                                 },
                                 child: Container(
                                   decoration: BoxDecoration(
-                                    gradient: LinearGradient(colors: [t.c1, t.c2]),
+                                    color: hasAsset ? Colors.white : null,
+                                    gradient: !hasAsset ? LinearGradient(colors: [t.c1, t.c2]) : null,
                                     borderRadius: BorderRadius.circular(12),
                                     border: Border.all(
                                       color: isSel ? const Color(0xFF2E9E5B) : t.border,
                                       width: isSel ? 3 : 1.5,
                                     ),
                                   ),
-                                  child: Stack(
-                                    children: [
-                                      Center(
-                                        child: Text(t.name,
-                                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.black87)),
-                                      ),
-                                      if (isSel)
-                                        const Positioned(
-                                          top: 6, left: 6,
-                                          child: CircleAvatar(
-                                            radius: 11,
-                                            backgroundColor: Color(0xFF2E9E5B),
-                                            child: Icon(Icons.check, size: 14, color: Colors.white),
+                                  child: ClipRRect(
+                                    borderRadius: BorderRadius.circular(10),
+                                    child: Stack(
+                                      fit: StackFit.expand,
+                                      children: [
+                                        if (hasAsset)
+                                          Image.asset(t.assetPath!, fit: BoxFit.cover)
+                                        else
+                                          Center(
+                                            child: Text(t.name,
+                                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.black87)),
                                           ),
-                                        ),
-                                    ],
+                                        if (hasAsset)
+                                          Positioned(
+                                            bottom: 4, right: 4,
+                                            child: Container(
+                                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                              decoration: BoxDecoration(
+                                                color: Colors.black54,
+                                                borderRadius: BorderRadius.circular(6),
+                                              ),
+                                              child: Text(t.name,
+                                                  style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
+                                            ),
+                                          ),
+                                        if (isSel)
+                                          const Positioned(
+                                            top: 6, left: 6,
+                                            child: CircleAvatar(
+                                              radius: 11,
+                                              backgroundColor: Color(0xFF2E9E5B),
+                                              child: Icon(Icons.check, size: 14, color: Colors.white),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
                                   ),
                                 ),
                               );
@@ -3138,6 +3587,7 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
     networkCtrl.dispose(); countCtrl.dispose(); codeLenCtrl.dispose();
     passLenCtrl.dispose(); durationCtrl.dispose(); sizeCtrl.dispose();
     batchCtrl.dispose(); prefixCtrl.dispose(); colsCtrl.dispose(); rowsCtrl.dispose();
+    pdfDurationCtrl.dispose(); pdfSizeCtrl.dispose(); priceCtrl.dispose(); noteCtrl.dispose();
     super.dispose();
   }
 
@@ -3148,6 +3598,8 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
       case 'pass': return 'كلمة السر';
       case 'time': return 'مدة الكرت';
       case 'data': return 'الحجم (الجيجات)';
+      case 'price': return 'السعر';
+      case 'note': return 'ملاحظة';
       default: return '';
     }
   }
@@ -3211,31 +3663,37 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
                             Positioned.fill(
                               child: activeCustomPath != null && File(activeCustomPath).existsSync()
                                   ? Image.file(File(activeCustomPath), fit: BoxFit.cover)
-                                  : Container(
-                                      decoration: BoxDecoration(
-                                        gradient: LinearGradient(
-                                          colors: [activeBuiltIn.c1, activeBuiltIn.c2],
-                                          begin: Alignment.topCenter,
-                                          end: Alignment.bottomCenter,
-                                        ),
-                                      ),
-                                    ),
+                                  : (activeBuiltIn.assetPath != null
+                                      ? Image.asset(activeBuiltIn.assetPath!, fit: BoxFit.cover)
+                                      : Container(
+                                          decoration: BoxDecoration(
+                                            gradient: LinearGradient(
+                                              colors: [activeBuiltIn.c1, activeBuiltIn.c2],
+                                              begin: Alignment.topCenter,
+                                              end: Alignment.bottomCenter,
+                                            ),
+                                          ),
+                                        )),
                             ),
                             if (showName)
                               _draggable('name', networkCtrl.text, nameX, nameY, (x, y) => setState(() { nameX = x; nameY = y; })),
                             if (showCode)
                               _draggable('code', '${prefixCtrl.text}33703722', codeX, codeY, (x, y) => setState(() { codeX = x; codeY = y; })),
-                            if (showPass && passwordMode != 'none')
+                            if (showPass && passwordMode == 'different')
                               _draggable(
                                 'pass',
-                                passwordMode == 'same' ? 'Pass: ${prefixCtrl.text}33703722' : 'Pass: 849201',
+                                'Pass: 849201',
                                 passX, passY,
                                 (x, y) => setState(() { passX = x; passY = y; }),
                               ),
                             if (showTime)
-                              _draggable('time', '${durationCtrl.text} $durLabel', timeX, timeY, (x, y) => setState(() { timeX = x; timeY = y; })),
+                              _draggable('time', pdfDurationCtrl.text.trim(), timeX, timeY, (x, y) => setState(() { timeX = x; timeY = y; })),
                             if (showData)
-                              _draggable('data', '${sizeCtrl.text} $sizeLabel', dataX, dataY, (x, y) => setState(() { dataX = x; dataY = y; })),
+                              _draggable('data', pdfSizeCtrl.text.trim(), dataX, dataY, (x, y) => setState(() { dataX = x; dataY = y; })),
+                            if (showPrice && priceCtrl.text.trim().isNotEmpty)
+                              _draggable('price', priceCtrl.text.trim(), priceX, priceY, (x, y) => setState(() { priceX = x; priceY = y; })),
+                            if (showNote && noteCtrl.text.trim().isNotEmpty)
+                              _draggable('note', noteCtrl.text.trim(), noteX, noteY, (x, y) => setState(() { noteX = x; noteY = y; })),
                           ],
                         );
                       },
@@ -3246,7 +3704,7 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
             ),
             const SizedBox(height: 6),
             const Center(
-              child: Text('دوس أي كلمة وحركها بصبعك لتعديل مكانها',
+              child: Text('اضغط أي كلمة وحركها بصبعك لتعديل مكانها',
                   style: TextStyle(color: Colors.black54, fontSize: 12, fontWeight: FontWeight.w600)),
             ),
             const SizedBox(height: 10),
@@ -3314,6 +3772,8 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
                       _colorDot(Colors.red.shade800),
                       _colorDot(Colors.green.shade900),
                       _colorDot(const Color(0xFF6A4C93)),
+                      _colorDot(Colors.deepOrange),
+                      _colorDot(Colors.black54),
                     ],
                   ),
                 ],
@@ -3357,7 +3817,7 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
                   ],
                   onChanged: (v) => setState(() {
                     passwordMode = v ?? 'none';
-                    showPass = passwordMode != 'none';
+                    showPass = passwordMode == 'different';
                   }),
                 ),
               ),
@@ -3392,7 +3852,7 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
                       controller: durationCtrl,
                       textAlign: TextAlign.center,
                       keyboardType: TextInputType.number,
-                      onChanged: (_) => setState(() {}),
+                      onChanged: (_) => setState(() { _syncPdfDuration(); }),
                       decoration: const InputDecoration(border: InputBorder.none, isDense: true),
                       style: const TextStyle(fontWeight: FontWeight.bold),
                     ),
@@ -3407,7 +3867,10 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
                           DropdownMenuItem(value: 'h', child: Center(child: Text('ساعة', style: TextStyle(fontWeight: FontWeight.bold)))),
                           DropdownMenuItem(value: 'd', child: Center(child: Text('يوم', style: TextStyle(fontWeight: FontWeight.bold)))),
                         ],
-                        onChanged: (v) => setState(() => durationUnit = v ?? 'h'),
+                        onChanged: (v) => setState(() {
+                          durationUnit = v ?? 'h';
+                          _syncPdfDuration();
+                        }),
                       ),
                     ),
                   ),
@@ -3423,7 +3886,7 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
                       controller: sizeCtrl,
                       textAlign: TextAlign.center,
                       keyboardType: TextInputType.number,
-                      onChanged: (_) => setState(() {}),
+                      onChanged: (_) => setState(() { _syncPdfSize(); }),
                       decoration: const InputDecoration(border: InputBorder.none, isDense: true),
                       style: const TextStyle(fontWeight: FontWeight.bold),
                     ),
@@ -3438,7 +3901,10 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
                           DropdownMenuItem(value: 'G', child: Center(child: Text('جيجا', style: TextStyle(fontWeight: FontWeight.bold)))),
                           DropdownMenuItem(value: 'M', child: Center(child: Text('ميجا', style: TextStyle(fontWeight: FontWeight.bold)))),
                         ],
-                        onChanged: (v) => setState(() => sizeUnit = v ?? 'G'),
+                        onChanged: (v) => setState(() {
+                          sizeUnit = v ?? 'G';
+                          _syncPdfSize();
+                        }),
                       ),
                     ),
                   ),
@@ -3456,7 +3922,7 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
               ),
             ),
             _visatikRow(
-              label: 'رقم الطبعة',
+              label: 'رقم الطبعة (تلقائي)',
               child: TextField(
                 controller: batchCtrl,
                 textAlign: TextAlign.center,
@@ -3558,18 +4024,66 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
               ),
             ),
             _toggleRow(
+              label: 'كلمة السر',
+              value: showPass,
+              onChanged: (v) => setState(() => showPass = v),
+              child: Center(
+                child: Text(
+                  passwordMode == 'different' ? 'Pass: *****' : '—',
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    color: passwordMode == 'different' ? Colors.black87 : Colors.black38,
+                  ),
+                ),
+              ),
+            ),
+            _toggleRow(
               label: 'مدة الكرت',
               value: showTime,
               onChanged: (v) => setState(() => showTime = v),
-              child: Center(child: Text('${durationCtrl.text} $durLabel',
-                  style: const TextStyle(fontWeight: FontWeight.bold))),
+              child: TextField(
+                controller: pdfDurationCtrl,
+                textAlign: TextAlign.center,
+                onChanged: (_) => setState(() {}),
+                decoration: const InputDecoration(border: InputBorder.none, isDense: true),
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
             ),
             _toggleRow(
               label: 'الحجم (الجيجا)',
               value: showData,
               onChanged: (v) => setState(() => showData = v),
-              child: Center(child: Text('${sizeCtrl.text} $sizeLabel',
-                  style: const TextStyle(fontWeight: FontWeight.bold))),
+              child: TextField(
+                controller: pdfSizeCtrl,
+                textAlign: TextAlign.center,
+                onChanged: (_) => setState(() {}),
+                decoration: const InputDecoration(border: InputBorder.none, isDense: true),
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+            ),
+            _toggleRow(
+              label: 'السعر',
+              value: showPrice,
+              onChanged: (v) => setState(() => showPrice = v),
+              child: TextField(
+                controller: priceCtrl,
+                textAlign: TextAlign.center,
+                onChanged: (_) => setState(() {}),
+                decoration: const InputDecoration(hintText: 'فارغ', border: InputBorder.none, isDense: true),
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+            ),
+            _toggleRow(
+              label: 'ملاحظة',
+              value: showNote,
+              onChanged: (v) => setState(() => showNote = v),
+              child: TextField(
+                controller: noteCtrl,
+                textAlign: TextAlign.center,
+                onChanged: (_) => setState(() {}),
+                decoration: const InputDecoration(hintText: 'فارغ', border: InputBorder.none, isDense: true),
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
             ),
             _toggleRow(
               label: 'الكود',
@@ -5207,5 +5721,44 @@ class _ActivationScreenState extends State<ActivationScreen> {
         ),
       ),
     );
+  }
+}
+
+// ==========================================
+// عدّاد رقم الطبعة (لكل راوتر)
+// ==========================================
+class BatchCounterService {
+  static Future<int> nextBatch(String routerKey) async {
+    final prefs = await SharedPreferences.getInstance();
+    final key = 'batch_counter_$routerKey';
+    final stored = prefs.getInt(key);
+    if (stored != null) return stored + 1;
+    final maxB = await _readMaxFromRouter();
+    await prefs.setInt(key, maxB);
+    return maxB + 1;
+  }
+
+  static Future<void> setUsedBatch(String routerKey, int used) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt('batch_counter_$routerKey', used);
+  }
+
+  static Future<int> _readMaxFromRouter() async {
+    try {
+      final users = await MtApi.instance.getUsers();
+      int maxB = 0;
+      final reg = RegExp(r'B:(\d+)');
+      for (final u in users) {
+        final c = u['comment'] ?? '';
+        final m = reg.firstMatch(c);
+        if (m != null) {
+          final n = int.tryParse(m.group(1)!) ?? 0;
+          if (n > maxB) maxB = n;
+        }
+      }
+      return maxB;
+    } catch (_) {
+      return 0;
+    }
   }
 }
