@@ -4911,18 +4911,33 @@ class _SingleCardViewScreenState extends State<SingleCardViewScreen> {
 // التفعيل عبر Cloudflare
 // ==========================================
 const String kActivationWorkerUrl = 'https://visatik-auth.ahmed-3919.workers.dev';
-const Duration kActivationCacheDays = Duration(days: 7);
+const Duration kActivationCacheDays = Duration(days: 1);
 
 class ActivationService {
   static const _storage = FlutterSecureStorage();
   static const _tokenKey = 'visatik_activation_token';
   static const _lastCheckKey = 'visatik_activation_last_check';
+  static const _uniqueDeviceIdKey = 'visatik_unique_device_id';
 
   static Future<String> getDeviceId() async {
     try {
-      final plugin = DeviceInfoPlugin();
-      final android = await plugin.androidInfo;
-      return android.id;
+      String? savedId = await _storage.read(key: _uniqueDeviceIdKey);
+      if (savedId != null && savedId.isNotEmpty) {
+        return savedId;
+      }
+      String model = 'DEV';
+      try {
+        final plugin = DeviceInfoPlugin();
+        final android = await plugin.androidInfo;
+        model = android.model.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '').toUpperCase();
+        if (model.length > 8) model = model.substring(0, 8);
+      } catch (_) {}
+
+      final rand = Random.secure();
+      final hex = List.generate(8, (_) => rand.nextInt(16).toRadixString(16)).join().toUpperCase();
+      final newId = '$model-$hex';
+      await _storage.write(key: _uniqueDeviceIdKey, value: newId);
+      return newId;
     } catch (_) {
       return 'unknown-device';
     }
@@ -4946,6 +4961,8 @@ class ActivationService {
             key: _lastCheckKey,
             value: DateTime.now().millisecondsSinceEpoch.toString(),
           );
+        } else {
+          await _storage.delete(key: _tokenKey);
         }
         return data;
       }
@@ -5056,6 +5073,8 @@ class _ActivationScreenState extends State<ActivationScreen> {
     switch (reason) {
       case 'not_registered':
         return 'هذا الجهاز غير مسجّل — أرسل المعرّف للمطوّر للتفعيل';
+      case 'expired':
+        return 'انتهت مدة الاشتراك — تواصل مع المطوّر للتجديد';
       case 'inactive':
         return 'الحساب معطّل';
       case 'missing_device_id':
@@ -5066,110 +5085,6 @@ class _ActivationScreenState extends State<ActivationScreen> {
         return reason ?? 'التفعيل مطلوب';
     }
   }
-
-  @override
-  Widget build(BuildContext context) {
-    return Directionality(
-      textDirection: TextDirection.rtl,
-      child: Scaffold(
-        backgroundColor: const Color(0xFFF5F5F0),
-        body: SafeArea(
-          child: ListView(
-            padding: const EdgeInsets.all(20),
-            children: [
-              const SizedBox(height: 20),
-              const Icon(Icons.lock, size: 72, color: Color(0xFF6A4C93)),
-              const SizedBox(height: 16),
-              const Text('التفعيل مطلوب',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                      fontSize: 22,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.black87)),
-              const SizedBox(height: 8),
-              Text(
-                _reasonLabel(widget.reason),
-                textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 13, color: Colors.black54),
-              ),
-              const SizedBox(height: 24),
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: Colors.grey.shade300),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text('معرّف الجهاز (Device ID):',
-                        style: TextStyle(fontSize: 13, color: Colors.black54)),
-                    const SizedBox(height: 8),
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFF5F5F0),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: SelectableText(
-                        _deviceId,
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.bold,
-                          fontFamily: 'monospace',
-                          color: Colors.black87,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    SizedBox(
-                      width: double.infinity,
-                      height: 46,
-                      child: ElevatedButton.icon(
-                        icon: const Icon(Icons.copy),
-                        label: const Text('نسخ المعرّف'),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFF6A4C93),
-                          foregroundColor: Colors.white,
-                        ),
-                        onPressed: () async {
-                          await Clipboard.setData(ClipboardData(text: _deviceId));
-                          if (mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('تم نسخ المعرّف')),
-                            );
-                          }
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 16),
-              const Text(
-                'أرسل المعرّف أعلاه للمطوّر لتفعيل الجهاز، ثم اضغط إعادة المحاولة.',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 13, color: Colors.black54),
-              ),
-              const SizedBox(height: 16),
-              SizedBox(
-                width: double.infinity,
-                height: 50,
-                child: ElevatedButton.icon(
-                  icon: const Icon(Icons.refresh),
-                  label: const Text('إعادة المحاولة',
-                      style: TextStyle(fontSize: 16)),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF2E9E5B),
-                    foregroundColor: Colors.white,
-                  ),
-                  onPressed: widget.onRetry,
-                ),
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }
