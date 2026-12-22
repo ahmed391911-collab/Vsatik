@@ -30,7 +30,3 @@ flutter:
   assets:
     - assets/fonts/
     - assets/templates/
-flutter:
-  uses-material-design: true
-  assets:
-    - assets/fonts/
