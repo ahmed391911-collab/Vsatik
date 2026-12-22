@@ -4919,10 +4919,17 @@ class ActivationService {
   static const _lastCheckKey = 'visatik_activation_last_check';
   static const _uniqueDeviceIdKey = 'visatik_unique_device_id';
 
+  // Cache في الذاكرة لمنع Race Condition عند الاستدعاء المتزامن
+  static String? _cachedDeviceId;
+
   static Future<String> getDeviceId() async {
+    if (_cachedDeviceId != null && _cachedDeviceId!.isNotEmpty) {
+      return _cachedDeviceId!;
+    }
     try {
-      String? savedId = await _storage.read(key: _uniqueDeviceIdKey);
+      final String? savedId = await _storage.read(key: _uniqueDeviceIdKey);
       if (savedId != null && savedId.isNotEmpty) {
+        _cachedDeviceId = savedId;
         return savedId;
       }
       String model = 'DEV';
@@ -4937,6 +4944,7 @@ class ActivationService {
       final hex = List.generate(8, (_) => rand.nextInt(16).toRadixString(16)).join().toUpperCase();
       final newId = '$model-$hex';
       await _storage.write(key: _uniqueDeviceIdKey, value: newId);
+      _cachedDeviceId = newId;
       return newId;
     } catch (_) {
       return 'unknown-device';
@@ -4956,7 +4964,8 @@ class ActivationService {
       if (resp.statusCode == 200) {
         final data = jsonDecode(resp.body) as Map<String, dynamic>;
         if (data['allowed'] == true) {
-          await _storage.write(key: _tokenKey, value: 'active');
+          // التوكن = deviceId (ربط الجهاز بالتوكن)
+          await _storage.write(key: _tokenKey, value: deviceId);
           await _storage.write(
             key: _lastCheckKey,
             value: DateTime.now().millisecondsSinceEpoch.toString(),
@@ -4975,12 +4984,19 @@ class ActivationService {
   static Future<bool> isActivatedLocally() async {
     try {
       final token = await _storage.read(key: _tokenKey);
-      if (token != 'active') return false;
+      if (token == null || token.isEmpty) return false;
+
+      // ربط التوكن بالجهاز الحالي
+      final currentId = await getDeviceId();
+      if (token != currentId) return false;
+
       final lastStr = await _storage.read(key: _lastCheckKey);
       if (lastStr == null) return false;
       final last = int.tryParse(lastStr) ?? 0;
       final age = DateTime.now().millisecondsSinceEpoch - last;
-      return age < kActivationCacheDays.inMilliseconds;
+
+      // حماية من إرجاع الساعة (age >= 0)
+      return age >= 0 && age < kActivationCacheDays.inMilliseconds;
     } catch (_) {
       return false;
     }
@@ -5085,6 +5101,110 @@ class _ActivationScreenState extends State<ActivationScreen> {
         return reason ?? 'التفعيل مطلوب';
     }
   }
+
+  @override
+  Widget build(BuildContext context) {
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Scaffold(
+        backgroundColor: const Color(0xFFF5F5F0),
+        body: SafeArea(
+          child: ListView(
+            padding: const EdgeInsets.all(20),
+            children: [
+              const SizedBox(height: 20),
+              const Icon(Icons.lock, size: 72, color: Color(0xFF6A4C93)),
+              const SizedBox(height: 16),
+              const Text('التفعيل مطلوب',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.black87)),
+              const SizedBox(height: 8),
+              Text(
+                _reasonLabel(widget.reason),
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 13, color: Colors.black54),
+              ),
+              const SizedBox(height: 24),
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: Colors.grey.shade300),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('معرّف الجهاز (Device ID):',
+                        style: TextStyle(fontSize: 13, color: Colors.black54)),
+                    const SizedBox(height: 8),
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF5F5F0),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: SelectableText(
+                        _deviceId,
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.bold,
+                          fontFamily: 'monospace',
+                          color: Colors.black87,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      width: double.infinity,
+                      height: 46,
+                      child: ElevatedButton.icon(
+                        icon: const Icon(Icons.copy),
+                        label: const Text('نسخ المعرّف'),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF6A4C93),
+                          foregroundColor: Colors.white,
+                        ),
+                        onPressed: () async {
+                          await Clipboard.setData(ClipboardData(text: _deviceId));
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('تم نسخ المعرّف')),
+                            );
+                          }
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+              const Text(
+                'أرسل المعرّف أعلاه للمطوّر لتفعيل الجهاز، ثم اضغط إعادة المحاولة.',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 13, color: Colors.black54),
+              ),
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                height: 50,
+                child: ElevatedButton.icon(
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('إعادة المحاولة',
+                      style: TextStyle(fontSize: 16)),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF2E9E5B),
+                    foregroundColor: Colors.white,
+                  ),
+                  onPressed: widget.onRetry,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
