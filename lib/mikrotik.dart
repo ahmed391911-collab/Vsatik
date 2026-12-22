@@ -662,4 +662,5 @@ Future<void> setTimezone(String timeZoneName) async {
     'time-zone-name': timeZoneName,
   });
 }
+  String? get lastHost => _lastHost;
 }
