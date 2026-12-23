@@ -154,7 +154,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   );
                 }),
                 const SizedBox(width: 8),
-                _topButton('سكان 🔍', false, () {
+                _topButton('scan 🔍', false, () {
                   ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('قيد التطوير')));
                 }),
               ]),
@@ -548,41 +548,42 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                   Navigator.push(context, MaterialPageRoute(builder: (_) => const PermissionsScreen()));
                                 }),
                               ] else ...[
-                                Container(
-                                  padding: const EdgeInsets.all(28),
-                                  decoration: BoxDecoration(
-                                    color: Colors.white,
-                                    borderRadius: BorderRadius.circular(14),
-                                    border: Border.all(color: Colors.grey.shade300),
-                                    boxShadow: [BoxShadow(color: Colors.black12, blurRadius: 4)],
-                                  ),
-                                  child: Column(
-                                    children: [
-                                      Icon(Icons.manage_accounts, size: 72, color: Colors.grey.shade400),
-                                      const SizedBox(height: 14),
-                                      const Text('يوزر مانيجر', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.black87)),
-                                      const SizedBox(height: 6),
-                                      const Text('MikroTik User Manager (RADIUS)', style: TextStyle(fontSize: 13, color: Colors.black54)),
-                                      const SizedBox(height: 16),
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                                        decoration: BoxDecoration(
-                                          color: const Color(0xFFFFF8E1),
-                                          borderRadius: BorderRadius.circular(20),
-                                          border: Border.all(color: const Color(0xFFE6B800), width: 1),
-                                        ),
-                                        child: const Text('قيد التطوير', style: TextStyle(color: Colors.orange, fontWeight: FontWeight.bold, fontSize: 12)),
-                                      ),
-                                      const SizedBox(height: 14),
-                                      const Text(
-                                        'سيرفر RADIUS الداخلي (MikroTik User Manager)\nدعم النسختين 6 و 7 — في مرحلة لاحقة',
-                                        textAlign: TextAlign.center,
-                                        style: TextStyle(fontSize: 12, color: Colors.black54),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
+  Container(
+    padding: const EdgeInsets.all(24),
+    decoration: BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(14),
+      border: Border.all(color: Colors.grey.shade300),
+      boxShadow: [BoxShadow(color: Colors.black12, blurRadius: 4)],
+    ),
+    child: Column(
+      children: [
+        const Icon(Icons.manage_accounts, size: 64, color: Color(0xFF6A4C93)),
+        const SizedBox(height: 12),
+        const Text('يوزر مانيجر', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.black87)),
+        const SizedBox(height: 4),
+        const Text('إدارة مستخدمي وباقات RADIUS', style: TextStyle(fontSize: 13, color: Colors.black54)),
+        const SizedBox(height: 20),
+        SizedBox(
+          width: double.infinity,
+          height: 52,
+          child: ElevatedButton.icon(
+            onPressed: () {
+              Navigator.push(context, MaterialPageRoute(builder: (_) => const UserManagerScreen()));
+            },
+            icon: const Icon(Icons.open_in_new),
+            label: const Text('فتح يوزر مانيجر', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF6A4C93),
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+          ),
+        ),
+      ],
+    ),
+  ),
+],
                               const SizedBox(height: 20),
                               SizedBox(
                                 width: double.infinity,
@@ -5760,5 +5761,306 @@ class BatchCounterService {
     } catch (_) {
       return 0;
     }
+  }
+}
+// ==========================================
+// شاشة يوزر مانيجر (RADIUS) — قراءة
+// ==========================================
+class UserManagerScreen extends StatefulWidget {
+  const UserManagerScreen({super.key});
+  @override
+  State<UserManagerScreen> createState() => _UserManagerScreenState();
+}
+
+class _UserManagerScreenState extends State<UserManagerScreen>
+    with SingleTickerProviderStateMixin {
+  late TabController _tabController;
+
+  List<Map<String, String>> umProfiles = [];
+  List<Map<String, String>> umUsers = [];
+  List<Map<String, String>> umSessions = [];
+  bool loading = true;
+  String error = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _tabController = TabController(length: 3, vsync: this);
+    _loadAll();
+  }
+
+  @override
+  void dispose() {
+    _tabController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadAll() async {
+    setState(() {
+      loading = true;
+      error = '';
+    });
+    try {
+      final results = await Future.wait([
+        MtApi.instance.getUMProfiles(),
+        MtApi.instance.getUMUsers(),
+        MtApi.instance.getUMSessions(),
+      ]);
+      if (mounted) {
+        setState(() {
+          umProfiles = results[0];
+          umUsers = results[1];
+          umSessions = results[2];
+          loading = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          error = e.toString();
+          loading = false;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Scaffold(
+        backgroundColor: const Color(0xFFF5F5F0),
+        appBar: AppBar(
+          title: const Text('يوزر مانيجر',
+              style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+          backgroundColor: const Color(0xFF6A4C93),
+          iconTheme: const IconThemeData(color: Colors.white),
+          bottom: TabBar(
+            controller: _tabController,
+            indicatorColor: Colors.white,
+            labelColor: Colors.white,
+            unselectedLabelColor: Colors.white70,
+            tabs: [
+              Tab(text: 'الباقات (${umProfiles.length})'),
+              Tab(text: 'المستخدمين (${umUsers.length})'),
+              Tab(text: 'الجلسات (${umSessions.length})'),
+            ],
+          ),
+          actions: [
+            IconButton(
+              icon: const Icon(Icons.refresh, color: Colors.white),
+              tooltip: 'تحديث',
+              onPressed: loading ? null : _loadAll,
+            ),
+          ],
+        ),
+        body: loading
+            ? const Center(child: CircularProgressIndicator())
+            : error.isNotEmpty
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(Icons.error_outline,
+                              size: 64, color: Colors.red.shade300),
+                          const SizedBox(height: 12),
+                          Text('فشل جلب البيانات',
+                              style: TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.bold,
+                                  color: Colors.red.shade700)),
+                          const SizedBox(height: 8),
+                          Text(error,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                  fontSize: 12, color: Colors.black54)),
+                          const SizedBox(height: 16),
+                          ElevatedButton.icon(
+                            onPressed: _loadAll,
+                            icon: const Icon(Icons.refresh),
+                            label: const Text('إعادة المحاولة'),
+                            style: ElevatedButton.styleFrom(
+                                backgroundColor: const Color(0xFF6A4C93),
+                                foregroundColor: Colors.white),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                : TabBarView(
+                    controller: _tabController,
+                    children: [
+                      _buildProfilesTab(),
+                      _buildUsersTab(),
+                      _buildSessionsTab(),
+                    ],
+                  ),
+      ),
+    );
+  }
+
+  // ===== تاب الباقات =====
+  Widget _buildProfilesTab() {
+    if (umProfiles.isEmpty) {
+      return const Center(
+          child: Text('لا توجد باقات في يوزر مانيجر',
+              style: TextStyle(color: Colors.black54)));
+    }
+    return ListView.builder(
+      padding: EdgeInsets.fromLTRB(
+          8, 8, 8, 8 + MediaQuery.of(context).padding.bottom),
+      itemCount: umProfiles.length,
+      itemBuilder: (context, index) {
+        final p = umProfiles[index];
+        final name = p['name'] ?? 'بدون اسم';
+        return Card(
+          color: Colors.white,
+          margin: const EdgeInsets.only(bottom: 8),
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(children: [
+                  const Icon(Icons.card_membership,
+                      color: Color(0xFF6A4C93), size: 22),
+                  const SizedBox(width: 8),
+                  Expanded(
+                      child: Text(name,
+                          style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
+                              color: Colors.black87))),
+                ]),
+                const Divider(height: 16),
+                _infoRow('السرعة', p['rate-limit'] ?? '—'),
+                _infoRow('الصلاحية', p['validity'] ?? '—'),
+                _infoRow('السعر', p['price'] ?? '—'),
+                _infoRow('المشاركون', p['shared-users'] ?? '—'),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  // ===== تاب المستخدمين =====
+  Widget _buildUsersTab() {
+    if (umUsers.isEmpty) {
+      return const Center(
+          child: Text('لا يوجد مستخدمون في يوزر مانيجر',
+              style: TextStyle(color: Colors.black54)));
+    }
+    return ListView.builder(
+      padding: EdgeInsets.fromLTRB(
+          8, 8, 8, 8 + MediaQuery.of(context).padding.bottom),
+      itemCount: umUsers.length,
+      itemBuilder: (context, index) {
+        final u = umUsers[index];
+        final name = u['username'] ?? u['name'] ?? 'بدون اسم';
+        final password = u['password'] ?? '—';
+        final profile = u['profile'] ?? '—';
+        final comment = u['comment'] ?? '';
+        return Card(
+          color: Colors.white,
+          margin: const EdgeInsets.only(bottom: 8),
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(children: [
+                  const Icon(Icons.person, color: Color(0xFF6A4C93), size: 22),
+                  const SizedBox(width: 8),
+                  Expanded(
+                      child: Text(name,
+                          style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
+                              color: Colors.black87))),
+                ]),
+                const Divider(height: 16),
+                _infoRow('كلمة السر', password),
+                _infoRow('الباقة', profile),
+                if (comment.isNotEmpty) _infoRow('ملاحظات', comment),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  // ===== تاب الجلسات =====
+  Widget _buildSessionsTab() {
+    if (umSessions.isEmpty) {
+      return const Center(
+          child: Text('لا توجد جلسات نشطة',
+              style: TextStyle(color: Colors.black54)));
+    }
+    return ListView.builder(
+      padding: EdgeInsets.fromLTRB(
+          8, 8, 8, 8 + MediaQuery.of(context).padding.bottom),
+      itemCount: umSessions.length,
+      itemBuilder: (context, index) {
+        final s = umSessions[index];
+        final user = s['user'] ?? s['username'] ?? '—';
+        return Card(
+          color: Colors.white,
+          margin: const EdgeInsets.only(bottom: 8),
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(children: [
+                  const Icon(Icons.wifi, color: Colors.green, size: 22),
+                  const SizedBox(width: 8),
+                  Expanded(
+                      child: Text(user,
+                          style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
+                              color: Colors.black87))),
+                ]),
+                const Divider(height: 16),
+                _infoRow('العنوان', s['address'] ?? '—'),
+                _infoRow('المدة', s['uptime'] ?? '—'),
+                _infoRow('التحميل', s['bytes-in'] ?? '0'),
+                _infoRow('الرفع', s['bytes-out'] ?? '0'),
+                _infoRow('بدأ', s['started'] ?? '—'),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  // ===== صف معلومة =====
+  Widget _infoRow(String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        children: [
+          SizedBox(
+              width: 80,
+              child: Text(label,
+                  style: const TextStyle(
+                      fontSize: 12,
+                      color: Colors.black54,
+                      fontWeight: FontWeight.w600))),
+          Expanded(
+              child: Text(value,
+                  style: const TextStyle(
+                      fontSize: 13,
+                      color: Colors.black87,
+                      fontWeight: FontWeight.bold))),
+        ],
+      ),
+    );
   }
 }
