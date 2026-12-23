@@ -35,33 +35,9 @@ jobs:
       - name: Generate Android Project
         run: flutter create --platforms=android .
 
-      - name: Patch Android Manifest
+      - name: Patch Android Manifest Safely
         run: |
-          python3 <<'PY'
-          from pathlib import Path
-          import xml.etree.ElementTree as ET
-
-          manifest = Path('android/app/src/main/AndroidManifest.xml')
-          ns = 'http://android.com'
-          ET.register_namespace('android', ns)
-          attr = '{' + ns + '}'
-
-          tree = ET.parse(manifest)
-          root = tree.getroot()
-
-          perms = {e.get(attr + 'name') for e in root.findall('uses-permission')}
-          if 'android.permission.INTERNET' not in perms:
-              p = ET.Element('uses-permission')
-              p.set(attr + 'name', 'android.permission.INTERNET')
-              root.insert(0, p)
-
-          app = root.find('application')
-          if app is not None:
-              app.set(attr + 'usesCleartextTraffic', 'true')
-
-          tree.write(manifest, encoding='utf-8', xml_declaration=True)
-          print('Manifest patched OK')
-          PY
+          sed -i 's/<application/<uses-permission android:name="android.permission.INTERNET"\/>\n    <application android:usesCleartextTraffic="true"/' android/app/src/main/AndroidManifest.xml
 
       - name: Patch NDK Version & Configure Secure Signing
         env:
