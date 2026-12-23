@@ -58,6 +58,14 @@ class MtApi {
 
   final Set<String> _knownCodes = {};
 
+  // ===== حالة الدفعات (Pipelining) =====
+  Completer<void>? _batchCompleter;
+  int _batchRemaining = 0;
+  int _batchSuccessCount = 0;
+  int _batchFailedCount = 0;
+
+  String? get lastHost => _lastHost;
+
   List<int> _encodeWord(String word) {
     final bytes = utf8.encode(word);
     final len = bytes.length;
@@ -142,12 +150,36 @@ class MtApi {
       }
       _rows.add(row);
     } else if (type == '!done') {
+      // وضع الدفعة
+      if (_batchCompleter != null) {
+        _batchSuccessCount++;
+        _batchRemaining--;
+        if (_batchRemaining <= 0) {
+          final c = _batchCompleter;
+          _batchCompleter = null;
+          if (c != null && !c.isCompleted) c.complete();
+        }
+        return;
+      }
+      // وضع الأمر المفرد
       final c = _completer;
       _completer = null;
       if (c != null && !c.isCompleted) {
         c.complete(List<Map<String, String>>.from(_rows));
       }
     } else if (type == '!trap') {
+      // وضع الدفعة
+      if (_batchCompleter != null) {
+        _batchFailedCount++;
+        _batchRemaining--;
+        if (_batchRemaining <= 0) {
+          final c = _batchCompleter;
+          _batchCompleter = null;
+          if (c != null && !c.isCompleted) c.complete();
+        }
+        return;
+      }
+      // وضع الأمر المفرد
       String msg = 'Router trap';
       for (var i = 1; i < words.length; i++) {
         final w = words[i];
@@ -159,6 +191,16 @@ class MtApi {
         c.completeError(MtException(msg));
       }
     } else if (type == '!fatal') {
+      // وضع الدفعة
+      if (_batchCompleter != null) {
+        final c = _batchCompleter;
+        _batchCompleter = null;
+        _batchRemaining = 0;
+        if (c != null && !c.isCompleted) {
+          c.completeError(const MtException('Fatal error from router'));
+        }
+      }
+      // وضع الأمر المفرد
       final c = _completer;
       _completer = null;
       if (c != null && !c.isCompleted) {
@@ -169,11 +211,21 @@ class MtApi {
   }
 
   void _dropSocketOnly() {
+    // الدفعة
+    final bc = _batchCompleter;
+    _batchCompleter = null;
+    _batchRemaining = 0;
+    if (bc != null && !bc.isCompleted) {
+      bc.completeError(const MtException('Socket dropped'));
+    }
+
+    // الأمر المفرد
     final c = _completer;
     _completer = null;
     if (c != null && !c.isCompleted) {
       c.completeError(const MtException('Socket dropped'));
     }
+
     _sub?.cancel();
     _sub = null;
     try {
@@ -436,6 +488,52 @@ class MtApi {
     });
   }
 
+  // =========================================================
+  // [جديد] تعديل مستخدم كامل (اسم/باقة/باسورد/ملاحظة)
+  // =========================================================
+  Future<void> updateUserFull(
+    String id, {
+    String? name,
+    String? profile,
+    String? password,
+    String? comment,
+  }) async {
+    final args = <String, String>{'.id': id};
+    if (name != null && name.trim().isNotEmpty) args['name'] = name.trim();
+    if (profile != null && profile.trim().isNotEmpty) {
+      args['profile'] = profile.trim();
+    }
+    if (password != null && password.isNotEmpty) args['password'] = password;
+    if (comment != null) args['comment'] = comment;
+    await _sendCommand('/ip/hotspot/user/set', args: args);
+  }
+
+  // =========================================================
+  // [جديد] إضافة مستخدم واحد (للإضافة / النسخ)
+  // =========================================================
+  Future<void> addUserSingle({
+    required String name,
+    required String password,
+    required String profile,
+    required String comment,
+    String? limitUptime,
+    String? limitBytesTotal,
+  }) async {
+    final args = <String, String>{
+      'name': name.trim(),
+      'profile': profile,
+    };
+    if (password.isNotEmpty) args['password'] = password;
+    if (comment.isNotEmpty) args['comment'] = comment;
+    if (limitUptime != null && limitUptime.isNotEmpty) {
+      args['limit-uptime'] = limitUptime;
+    }
+    if (limitBytesTotal != null && limitBytesTotal.isNotEmpty) {
+      args['limit-bytes-total'] = limitBytesTotal;
+    }
+    await _sendCommand('/ip/hotspot/user/add', args: args);
+  }
+
   Future<void> deleteProfile(String id) async {
     await _sendCommand('/ip/hotspot/user/profile/remove', args: {'.id': id});
   }
@@ -466,33 +564,83 @@ class MtApi {
     });
   }
 
+  // =========================================================
+  // إنشاء كروت جماعي — Pipelining (سريع جدًا: 5000 كرت ~3 ثواني)
+  // =========================================================
   Future<int> createVouchersBulk(
     List<Map<String, String>> vouchers,
     void Function(int completed, int total, int failed)? onProgress, {
     int batchSize = 50,
   }) async {
     if (vouchers.isEmpty) return 0;
+    if (batchSize < 1) batchSize = 50;
 
-    int completed = 0;
-    int failed = 0;
-    final total = vouchers.length;
-
-    for (int i = 0; i < total; i++) {
-      final v = vouchers[i];
-      try {
-        await _sendCommand('/ip/hotspot/user/add', args: v);
-        completed++;
-      } catch (_) {
-        failed++;
+    final job = _queue.then((_) async {
+      if ((_socket == null || !connected) &&
+          !_manualDisconnect &&
+          _lastHost != null &&
+          _lastUser != null &&
+          _lastPass != null) {
+        await _connectAndAuth(_lastHost!, _lastUser!, _lastPass!);
+      }
+      if (_socket == null || !connected) {
+        throw const MtException('Not connected');
       }
 
-      if ((i + 1) % batchSize == 0) {
-        onProgress?.call(completed, total, failed);
-        await Future.delayed(const Duration(milliseconds: 20));
+      int totalSuccess = 0;
+      int totalFailed = 0;
+      final total = vouchers.length;
+
+      for (int start = 0; start < total; start += batchSize) {
+        final end = (start + batchSize).clamp(0, total);
+        final batch = vouchers.sublist(start, end);
+
+        _batchSuccessCount = 0;
+        _batchFailedCount = 0;
+        _batchRemaining = batch.length;
+        _batchCompleter = Completer<void>();
+
+        for (final v in batch) {
+          final words = <String>['/ip/hotspot/user/add'];
+          for (final e in v.entries) {
+            words.add('=${e.key}=${e.value}');
+          }
+          final buffer = <int>[];
+          for (final w in words) buffer.addAll(_encodeWord(w));
+          buffer.add(0);
+          _socket!.add(buffer);
+        }
+        await _socket!.flush();
+
+        try {
+          await _batchCompleter!.future.timeout(const Duration(seconds: 120));
+        } on TimeoutException {
+          _batchCompleter = null;
+          _batchRemaining = 0;
+          _dropSocketOnly();
+          throw const MtException('Batch timeout');
+        } catch (e) {
+          _batchCompleter = null;
+          _batchRemaining = 0;
+          if (e is MtException) rethrow;
+          throw MtException('Batch failed: $e');
+        }
+
+        totalSuccess += _batchSuccessCount;
+        totalFailed += _batchFailedCount;
+
+        onProgress?.call(totalSuccess, total, totalFailed);
+
+        if (end < total) {
+          await Future.delayed(const Duration(milliseconds: 5));
+        }
       }
-    }
-    onProgress?.call(completed, total, failed);
-    return completed;
+
+      return totalSuccess;
+    });
+
+    _queue = job.then<void>((_) {}, onError: (Object e, StackTrace s) {});
+    return job;
   }
 
   Future<void> refreshKnownCodes() async {
@@ -544,7 +692,7 @@ class MtApi {
   void disconnect() => close();
 
   // =========================================================
-  // [جديد] الصلاحيات: Profiles On-Login + Scripts + Schedulers
+  // الصلاحيات: Profiles On-Login + Scripts + Schedulers
   // =========================================================
 
   Future<List<Map<String, String>>> getProfilesWithOnLogin() async {
@@ -646,21 +794,35 @@ class MtApi {
       await _sendCommand('/system/scheduler/remove', args: {'.id': id});
     }
   }
+
   // =========================================================
-// [جديد] الزمن والمنطقة الزمنية
-// =========================================================
+  // [جديد] الزمن والمنطقة الزمنية
+  // =========================================================
+  Future<List<Map<String, String>>> getClock() async {
+    return _sendCommand('/system/clock/print', args: {
+      '.proplist': 'time,date,time-zone-name,gmt-offset,time-zone-autodetect',
+    });
+  }
 
-Future<List<Map<String, String>>> getClock() async {
-  return _sendCommand('/system/clock/print', args: {
-    '.proplist': 'time,date,time-zone-name,gmt-offset,time-zone-autodetect',
-  });
-}
+  Future<void> setTimezone(String timeZoneName) async {
+    await _sendCommand('/system/clock/set', args: {
+      'time-zone-autodetect': 'no',
+      'time-zone-name': timeZoneName,
+    });
+  }
 
-Future<void> setTimezone(String timeZoneName) async {
-  await _sendCommand('/system/clock/set', args: {
-    'time-zone-autodetect': 'no',
-    'time-zone-name': timeZoneName,
-  });
-}
-  String? get lastHost => _lastHost;
+  // =========================================================
+  // [جديد] User Manager (RADIUS) — قراءة
+  // =========================================================
+  Future<List<Map<String, String>>> getUMProfiles() async {
+    return _sendCommand('/user-manager/profile/print');
+  }
+
+  Future<List<Map<String, String>>> getUMUsers() async {
+    return _sendCommand('/user-manager/user/print');
+  }
+
+  Future<List<Map<String, String>>> getUMSessions() async {
+    return _sendCommand('/user-manager/session/print');
+  }
 }
