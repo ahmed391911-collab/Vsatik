@@ -42,7 +42,7 @@ jobs:
           import xml.etree.ElementTree as ET
 
           manifest = Path('android/app/src/main/AndroidManifest.xml')
-          ns = 'http://schemas.android.com/apk/res/android'
+          ns = 'http://android.com'
           ET.register_namespace('android', ns)
           attr = '{' + ns + '}'
 
@@ -63,18 +63,70 @@ jobs:
           print('Manifest patched OK')
           PY
 
-      - name: Patch NDK Version
+      - name: Patch NDK Version & Configure Secure Signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: |
           sed -i 's/ndkVersion = flutter.ndkVersion/ndkVersion = "27.0.12077973"/' android/app/build.gradle.kts || true
+
+          mkdir -p android/keystore
+          echo "$KEYSTORE_BASE64" | base64 --decode > android/keystore/visatik.jks
+
+          cat > android/keystore.properties << EOF
+          storePassword=$KEYSTORE_PASSWORD
+          keyPassword=$KEY_PASSWORD
+          keyAlias=$KEY_ALIAS
+          storeFile=keystore/visatik.jks
+          EOF
+
+          python3 <<'PY'
+          from pathlib import Path
+
+          gradle_file = Path('android/app/build.gradle.kts')
+          content = gradle_file.read_text(encoding='utf-8')
+
+          signing_imports = '''import java.util.Properties
+          import java.io.FileInputStream
+
+          val keystoreProperties = Properties()
+          val keystorePropertiesFile = rootProject.file("keystore.properties")
+          if (keystorePropertiesFile.exists()) {
+              keystoreProperties.load(FileInputStream(keystorePropertiesFile))
+          }
+          '''
+
+          signing_config = '''    signingConfigs {
+                  create("release") {
+                      keyAlias = keystoreProperties.getProperty("keyAlias")
+                      keyPassword = keystoreProperties.getProperty("keyPassword")
+                      storeFile = rootProject.file(keystoreProperties.getProperty("storeFile"))
+                      storePassword = keystoreProperties.getProperty("storePassword")
+                  }
+              }
+              buildTypes {'''
+
+          content = signing_imports + '\n' + content
+          content = content.replace('    buildTypes {', signing_config, 1)
+          content = content.replace(
+              'signingConfig = signingConfigs.getByName("debug")',
+              'signingConfig = signingConfigs.getByName("release")'
+          )
+
+          gradle_file.write_text(content, encoding='utf-8')
+          print('Signing configured OK')
+          PY
 
       - name: Get Packages
         run: flutter pub get
 
-      - name: Build Release APK
-        run: flutter build apk --release --split-per-abi
+      - name: Build Release APK (Auto Version)
+        run: flutter build apk --release --split-per-abi --build-number=${{ github.run_number }}
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: VISATIK-Release
+          name: VISATIK-Release-v${{ github.run_number }}
           path: build/app/outputs/flutter-apk/
