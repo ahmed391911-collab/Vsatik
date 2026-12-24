@@ -5433,8 +5433,8 @@ class ActivationService {
   static const _tokenKey = 'visatik_activation_token';
   static const _lastCheckKey = 'visatik_activation_last_check';
   static const _uniqueDeviceIdKey = 'visatik_unique_device_id';
+  static const _platformChannel = MethodChannel('com.visatik/device_info');
 
-  // Cache في الذاكرة لمنع Race Condition عند الاستدعاء المتزامن
   static String? _cachedDeviceId;
 
   static Future<String> getDeviceId() async {
@@ -5442,12 +5442,9 @@ class ActivationService {
       return _cachedDeviceId!;
     }
     try {
-      final String? savedId = await _storage.read(key: _uniqueDeviceIdKey);
-      if (savedId != null && savedId.isNotEmpty) {
-        _cachedDeviceId = savedId;
-        return savedId;
-      }
+      String uniqueAndroidId = '';
       String model = 'DEV';
+
       try {
         final plugin = DeviceInfoPlugin();
         final android = await plugin.androidInfo;
@@ -5455,9 +5452,26 @@ class ActivationService {
         if (model.length > 8) model = model.substring(0, 8);
       } catch (_) {}
 
-      final rand = Random.secure();
-      final hex = List.generate(8, (_) => rand.nextInt(16).toRadixString(16)).join().toUpperCase();
-      final newId = '$model-$hex';
+      // جلب ANDROID_ID الحقيقي مباشرة من نظام أندرويد الأصلي
+      try {
+        final String? id = await _platformChannel.invokeMethod<String>('getAndroidId');
+        if (id != null && id.isNotEmpty) {
+          uniqueAndroidId = id.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '').toUpperCase();
+        }
+      } catch (_) {}
+
+      // Fallback نادر جداً
+      if (uniqueAndroidId.isEmpty) {
+        final savedId = await _storage.read(key: _uniqueDeviceIdKey);
+        if (savedId != null && savedId.isNotEmpty) {
+          _cachedDeviceId = savedId;
+          return savedId;
+        }
+        final rand = Random.secure();
+        uniqueAndroidId = List.generate(8, (_) => rand.nextInt(16).toRadixString(16)).join().toUpperCase();
+      }
+
+      final newId = '$model-$uniqueAndroidId';
       await _storage.write(key: _uniqueDeviceIdKey, value: newId);
       _cachedDeviceId = newId;
       return newId;
@@ -5479,7 +5493,6 @@ class ActivationService {
       if (resp.statusCode == 200) {
         final data = jsonDecode(resp.body) as Map<String, dynamic>;
         if (data['allowed'] == true) {
-          // التوكن = deviceId (ربط الجهاز بالتوكن)
           await _storage.write(key: _tokenKey, value: deviceId);
           await _storage.write(
             key: _lastCheckKey,
@@ -5501,7 +5514,6 @@ class ActivationService {
       final token = await _storage.read(key: _tokenKey);
       if (token == null || token.isEmpty) return false;
 
-      // ربط التوكن بالجهاز الحالي
       final currentId = await getDeviceId();
       if (token != currentId) return false;
 
@@ -5510,7 +5522,6 @@ class ActivationService {
       final last = int.tryParse(lastStr) ?? 0;
       final age = DateTime.now().millisecondsSinceEpoch - last;
 
-      // حماية من إرجاع الساعة (age >= 0)
       return age >= 0 && age < kActivationCacheDays.inMilliseconds;
     } catch (_) {
       return false;
