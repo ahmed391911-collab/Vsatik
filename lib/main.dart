@@ -7156,3 +7156,125 @@ class _UmAdvancedPrintScreenState extends State<UmAdvancedPrintScreen> {
       ),
     );
   }
+// ==========================================
+// نموذج بيانات كرت User Manager
+// ==========================================
+class UmCardData {
+  final String username;
+  final String password;
+  final String network;
+  final String profileName;
+  final String validity;
+  final String price;
+  final String uptimeLimit;
+  final String transferLimit;
+  final String rateLimit;
+  final String note;
+
+  const UmCardData({
+    required this.username,
+    required this.password,
+    required this.network,
+    required this.profileName,
+    required this.validity,
+    required this.price,
+    required this.uptimeLimit,
+    required this.transferLimit,
+    required this.rateLimit,
+    required this.note,
+  });
+}
+// ==========================================
+// عدّاد رقم الطبعة — User Manager (منفصل)
+// ==========================================
+class UmBatchCounterService {
+  static Future<int> nextBatch(String routerKey) async {
+    final prefs = await SharedPreferences.getInstance();
+    final key = 'um_batch_counter_$routerKey';
+    final stored = prefs.getInt(key);
+    if (stored != null) return stored + 1;
+    final maxB = await _readMaxFromRouter();
+    await prefs.setInt(key, maxB);
+    return maxB + 1;
+  }
+
+  static Future<void> setUsedBatch(String routerKey, int used) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt('um_batch_counter_$routerKey', used);
+  }
+
+  static Future<int> _readMaxFromRouter() async {
+    try {
+      final users = await MtApi.instance.getUMUsers();
+      int maxB = 0;
+      final reg = RegExp(r'B:(\d+)');
+      for (final u in users) {
+        final c = u['comment'] ?? '';
+        final m = reg.firstMatch(c);
+        if (m != null) {
+          final n = int.tryParse(m.group(1)!) ?? 0;
+          if (n > maxB) maxB = n;
+        }
+      }
+      return maxB;
+    } catch (_) {
+      return 0;
+    }
+  }
+}
+// ==========================================
+// مولّد أكواد UM الفريدة — مع تنويع
+// ==========================================
+Future<List<String>> generateUMUniqueCodes(
+  int count,
+  int length, {
+  String mode = 'numbers',
+}) async {
+  if (length < 4) length = 4;
+  if (length > 24) length = 24;
+
+  String charset;
+  switch (mode) {
+    case 'letters':
+      charset = 'abcdefghjkmnpqrstuvwxyz';
+      break;
+    case 'alphanumeric':
+      charset = 'abcdefghjkmnpqrstuvwxyz23456789';
+      break;
+    case 'numbers':
+    default:
+      charset = '0123456789';
+  }
+
+  final existing = <String>{};
+  try {
+    final users = await MtApi.instance.getUMUsers();
+    for (final u in users) {
+      final nm = (u['username'] ?? u['name'] ?? '').toString();
+      if (nm.isNotEmpty) existing.add(nm);
+    }
+  } catch (_) {}
+
+  final rnd = Random.secure();
+  final codes = <String>[];
+  final localUsed = <String>{};
+  int attempts = 0;
+  final maxAttempts = count * 100;
+
+  while (codes.length < count && attempts < maxAttempts) {
+    attempts++;
+    String code = '';
+    for (int j = 0; j < length; j++) {
+      code += charset[rnd.nextInt(charset.length)];
+    }
+    if (existing.contains(code)) continue;
+    if (localUsed.contains(code)) continue;
+    localUsed.add(code);
+    codes.add(code);
+  }
+
+  if (codes.length < count) {
+    throw MtException('Could not generate $count unique UM codes');
+  }
+  return codes;
+}
