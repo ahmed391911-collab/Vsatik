@@ -825,4 +825,26 @@ class MtApi {
   Future<List<Map<String, String>>> getUMSessions() async {
     return _sendCommand('/user-manager/session/print');
   }
+ Future<List<String>> getUMExpiredSessionIds() async {
+  final rows = await _sendCommand(
+    '/user-manager/session/print',
+    args: {
+      '.proplist': '.id,active',
+    },
+  );
+  return rows
+      .where((r) => (r['active'] ?? 'no') != 'yes')
+      .map((r) => r['.id'] ?? '')
+      .where((e) => e.isNotEmpty)
+      .toList();
+}
+
+Future<void> removeUMSessionsFast(List<String> ids) async {
+  await _sendCommand(
+    '/user-manager/session/remove',
+    args: {
+      'numbers': ids.join(','),
+    },
+  );
+} 
 }
