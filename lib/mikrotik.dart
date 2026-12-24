@@ -873,4 +873,139 @@ Future<void> removeUMSessionsFast(List<String> ids) async {
       '.id': id, 'password': password, 'comment': comment,
     });
   }
+  // =========================================================
+// [جديد] User Manager: Limitations + Bulk Create + Delete
+// =========================================================
+
+Future<List<Map<String, String>>> getUMLimitations() async {
+  return _sendCommand('/user-manager/limitation/print');
+}
+
+// قراءة الباقات + دمج بيانات الليميتاشن بها (الزمن + الحجم + السرعة)
+Future<List<Map<String, String>>> getUMProfilesWithLimitations() async {
+  final profiles = await getUMProfiles();
+  final limitations = await getUMLimitations();
+
+  final limByName = <String, Map<String, String>>{};
+  for (final l in limitations) {
+    final nm = l['name'] ?? '';
+    if (nm.isNotEmpty) limByName[nm] = l;
+  }
+
+  final result = <Map<String, String>>[];
+  for (final p in profiles) {
+    final merged = Map<String, String>.from(p);
+    final limName = p['limitation'] ?? '';
+    if (limName.isNotEmpty) {
+      final lim = limByName[limName];
+      if (lim != null) {
+        merged['transfer-limit'] = lim['transfer-limit'] ?? '';
+        merged['uptime-limit'] = lim['uptime-limit'] ?? '';
+        merged['rate-limit'] = lim['rate-limit'] ?? '';
+      }
+    }
+    result.add(merged);
+  }
+  return result;
+}
+
+// إنشاء مستخدمي UM جماعي — pipelining (سريع جدًا)
+Future<int> createUMUsersBulk(
+  List<Map<String, String>> users,
+  void Function(int completed, int total, int failed)? onProgress, {
+  int batchSize = 50,
+}) async {
+  if (users.isEmpty) return 0;
+  if (batchSize < 1) batchSize = 50;
+
+  final job = _queue.then((_) async {
+    if ((_socket == null || !connected) &&
+        !_manualDisconnect &&
+        _lastHost != null &&
+        _lastUser != null &&
+        _lastPass != null) {
+      await _connectAndAuth(_lastHost!, _lastUser!, _lastPass!);
+    }
+    if (_socket == null || !connected) {
+      throw const MtException('Not connected');
+    }
+
+    int totalSuccess = 0;
+    int totalFailed = 0;
+    final total = users.length;
+
+    for (int start = 0; start < total; start += batchSize) {
+      final end = (start + batchSize).clamp(0, total);
+      final batch = users.sublist(start, end);
+
+      _batchSuccessCount = 0;
+      _batchFailedCount = 0;
+      _batchRemaining = batch.length;
+      _batchCompleter = Completer<void>();
+
+      for (final u in batch) {
+        final words = <String>['/user-manager/user/add'];
+        for (final e in u.entries) {
+          words.add('=${e.key}=${e.value}');
+        }
+        final buffer = <int>[];
+        for (final w in words) buffer.addAll(_encodeWord(w));
+        buffer.add(0);
+        _socket!.add(buffer);
+      }
+      await _socket!.flush();
+
+      try {
+        await _batchCompleter!.future.timeout(const Duration(seconds: 120));
+      } on TimeoutException {
+        _batchCompleter = null;
+        _batchRemaining = 0;
+        _dropSocketOnly();
+        throw const MtException('Batch timeout');
+      } catch (e) {
+        _batchCompleter = null;
+        _batchRemaining = 0;
+        if (e is MtException) rethrow;
+        throw MtException('Batch failed: $e');
+      }
+
+      totalSuccess += _batchSuccessCount;
+      totalFailed += _batchFailedCount;
+
+      onProgress?.call(totalSuccess, total, totalFailed);
+
+      if (end < total) {
+        await Future.delayed(const Duration(milliseconds: 5));
+      }
+    }
+
+    return totalSuccess;
+  });
+
+  _queue = job.then<void>((_) {}, onError: (Object e, StackTrace s) {});
+  return job;
+}
+
+// حذف مستخدمي UM بالأسماء (للسجل عند الحذف من الراوتر)
+Future<int> deleteUMUsersByNames(List<String> usernames) async {
+  if (usernames.isEmpty) return 0;
+  final targetSet = usernames.toSet();
+  final allUsers = await getUMUsers();
+  final idsToDelete = <String>[];
+  for (final u in allUsers) {
+    final nm = u['username'] ?? u['name'] ?? '';
+    final id = u['.id'];
+    if (nm.isNotEmpty && id != null && targetSet.contains(nm)) {
+      idsToDelete.add(id);
+    }
+  }
+  int completed = 0;
+  for (final id in idsToDelete) {
+    try {
+      await _sendCommand('/user-manager/user/remove', args: {'.id': id});
+      completed++;
+    } catch (_) {}
+  }
+  return completed;
+}
 }
