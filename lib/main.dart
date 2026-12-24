@@ -7117,12 +7117,29 @@ class _UmAdvancedPrintScreenState extends State<UmAdvancedPrintScreen> {
               const SizedBox(height: 10),
               Center(child: Text(status, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14))),
             ] else ...[
-              ElevatedButton.icon(
-                onPressed: _createAndPrint,
-                icon: const Icon(Icons.print),
-                label: const Text('إنشاء الكروت', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
-                style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF2E9E5B), foregroundColor: Colors.white, minimumSize: const Size(double.infinity, 54), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
-              ),
+              Row(children: [
+  Expanded(
+    flex: 3,
+    child: ElevatedButton.icon(
+      onPressed: _createAndPrint,
+      icon: const Icon(Icons.print),
+      label: const Text('إنشاء الكروت', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+      style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF2E9E5B), foregroundColor: Colors.white, minimumSize: const Size(0, 54), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+    ),
+  ),
+  const SizedBox(width: 8),
+  Expanded(
+    flex: 2,
+    child: ElevatedButton.icon(
+      onPressed: () {
+        Navigator.push(context, MaterialPageRoute(builder: (_) => const UmPreviousFilesScreen()));
+      },
+      icon: const Icon(Icons.folder_copy),
+      label: const Text('الملفات', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+      style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF6A4C93), foregroundColor: Colors.white, minimumSize: const Size(0, 54), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+    ),
+  ),
+]),
               if (status.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 12), child: Center(child: Text(status, style: const TextStyle(color: Colors.orange, fontWeight: FontWeight.bold)))),
             ],
             const SizedBox(height: 20),
@@ -7277,4 +7294,189 @@ Future<List<String>> generateUMUniqueCodes(
     throw MtException('Could not generate $count unique UM codes');
   }
   return codes;
+}
+// ==========================================
+// شاشة ملفات UM السابقة (PDF)
+// ==========================================
+class UmPreviousFilesScreen extends StatefulWidget {
+  const UmPreviousFilesScreen({super.key});
+  @override
+  State<UmPreviousFilesScreen> createState() => _UmPreviousFilesScreenState();
+}
+
+class _UmPreviousFilesScreenState extends State<UmPreviousFilesScreen> {
+  List<SavedPdfBatch> batches = [];
+  bool busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadBatches();
+  }
+
+  Future<void> _loadBatches() async {
+    final prefs = await SharedPreferences.getInstance();
+    final list = prefs.getStringList('saved_um_pdf_batches') ?? [];
+    if (mounted) {
+      setState(() {
+        batches = list.map((e) => SavedPdfBatch.fromJson(jsonDecode(e))).toList();
+      });
+    }
+  }
+
+  Future<void> _openPdf(SavedPdfBatch batch) async {
+    final f = File(batch.filePath);
+    if (!f.existsSync()) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('ملف PDF غير موجود'), backgroundColor: Colors.red));
+      }
+      return;
+    }
+    final bytes = await f.readAsBytes();
+    await Printing.layoutPdf(onLayout: (_) async => bytes);
+  }
+
+  Future<void> _sharePdf(SavedPdfBatch batch) async {
+    final f = File(batch.filePath);
+    if (!f.existsSync()) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('ملف PDF غير موجود'), backgroundColor: Colors.red));
+      }
+      return;
+    }
+    final bytes = await f.readAsBytes();
+    await Printing.sharePdf(bytes: bytes, filename: '${batch.title}.pdf');
+  }
+
+  Future<void> _deleteFromHistoryOnly(int index) async {
+    final item = batches[index];
+    final f = File(item.filePath);
+    if (f.existsSync()) { try { await f.delete(); } catch (_) {} }
+    batches.removeAt(index);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList('saved_um_pdf_batches', batches.map((e) => jsonEncode(e.toJson())).toList());
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _deleteFromRouterAndHistory(int index) async {
+    final item = batches[index];
+    setState(() => busy = true);
+    try {
+      final deletedCount = await MtApi.instance.deleteUMUsersByNames(item.codes);
+      await _deleteFromHistoryOnly(index);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('تم مسح $deletedCount كرت من الراوتر ومن السجل'), backgroundColor: Colors.green),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('خطأ أثناء الحذف: $e'), backgroundColor: Colors.red),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> _confirmDelete(int index) async {
+    final item = batches[index];
+    final result = await showDialog<String>(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          backgroundColor: Colors.white,
+          title: const Text('تأكيد الحذف', style: TextStyle(color: Colors.black87)),
+          content: Text('اختر طريقة الحذف لـ "${item.title}":', style: const TextStyle(color: Colors.black87)),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, 'history'),
+              child: const Text('من السجل فقط', style: TextStyle(color: Colors.orange, fontWeight: FontWeight.bold)),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, 'router'),
+              child: const Text('من الراوتر والسجل', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (result == 'history') {
+      await _deleteFromHistoryOnly(index);
+    } else if (result == 'router') {
+      await _deleteFromRouterAndHistory(index);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Scaffold(
+        backgroundColor: const Color(0xFFF3F2F7),
+        appBar: AppBar(
+          title: const Text('ملفات UM السابقة (PDF)', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+          backgroundColor: const Color(0xFF6A4C93),
+          iconTheme: const IconThemeData(color: Colors.white),
+        ),
+        body: busy
+            ? const Center(child: CircularProgressIndicator())
+            : batches.isEmpty
+                ? const Center(child: Text('لا توجد ملفات محفوظة بعد', style: TextStyle(fontSize: 16, color: Colors.black54)))
+                : ListView.builder(
+                    padding: EdgeInsets.fromLTRB(12, 6, 12, 6 + MediaQuery.of(context).padding.bottom),
+                    itemCount: batches.length,
+                    itemBuilder: (context, index) {
+                      final batch = batches[index];
+                      return Card(
+                        margin: const EdgeInsets.symmetric(vertical: 6),
+                        color: Colors.white,
+                        child: Padding(
+                          padding: const EdgeInsets.all(12),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(children: [
+                                const Icon(Icons.picture_as_pdf, color: Color(0xFF6A4C93), size: 28),
+                                const SizedBox(width: 10),
+                                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                  Text(batch.title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Colors.black87)),
+                                  const SizedBox(height: 2),
+                                  Text(batch.dateStr, style: const TextStyle(fontSize: 12, color: Colors.black54)),
+                                ])),
+                              ]),
+                              const SizedBox(height: 12),
+                              Row(children: [
+                                Expanded(child: ElevatedButton.icon(
+                                  onPressed: () => _openPdf(batch),
+                                  icon: const Icon(Icons.open_in_new, size: 18),
+                                  label: const Text('فتح', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                                  style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF2E9E5B), foregroundColor: Colors.white, minimumSize: const Size(0, 44), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
+                                )),
+                                const SizedBox(width: 8),
+                                Expanded(child: ElevatedButton.icon(
+                                  onPressed: () => _sharePdf(batch),
+                                  icon: const Icon(Icons.share, size: 18),
+                                  label: const Text('مشاركة', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                                  style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF6A4C93), foregroundColor: Colors.white, minimumSize: const Size(0, 44), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
+                                )),
+                                const SizedBox(width: 8),
+                                IconButton(
+                                  icon: const Icon(Icons.delete, color: Colors.red),
+                                  onPressed: () => _confirmDelete(index),
+                                  tooltip: 'حذف',
+                                ),
+                              ]),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+      ),
+    );
+  }
 }
