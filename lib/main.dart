@@ -5774,53 +5774,380 @@ class BatchCounterService {
     }
   }
 }
-// ==========================================
-// شاشة يوزر مانيجر (RADIUS) — قراءة
-// ==========================================
-class UserManagerScreen extends StatefulWidget {
-  const UserManagerScreen({super.key});
+// =====================================================
+// يوزر مانيجر كامل: قائمة + باقات/مشتركين + كارت واحد
+// + طباعة متقدمة + مسح جلسات منتهية سريع
+// =====================================================
+
+// ---------- 1) قائمة يوزر مانيجر ----------
+class UserManagerMenuScreen extends StatelessWidget {
+  const UserManagerMenuScreen({super.key});
   @override
-  State<UserManagerScreen> createState() => _UserManagerScreenState();
+  Widget build(BuildContext context) {
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Scaffold(
+        backgroundColor: const Color(0xFFF5F5F0),
+        appBar: AppBar(
+          title: const Text('يوزر مانيجر', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+          backgroundColor: const Color(0xFF6A4C93),
+          iconTheme: const IconThemeData(color: Colors.white),
+        ),
+        body: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            _menuCard(context, '👥', 'الباقات والمشتركين', 'إدارة باقات ومشتركي RADIUS',
+                () => Navigator.push(context, MaterialPageRoute(builder: (_) => const UserManagerScreen()))),
+            _menuCard(context, '🎫', 'إضافة كارت واحد', 'اسم الشبكة والبروفايل بس، الباقي أوتوماتيك',
+                () => Navigator.push(context, MaterialPageRoute(builder: (_) => const UmAddOneCardScreen()))),
+            _menuCard(context, '✨', 'الطباعة المتقدمة', 'طباعة احترافية بقوالب', 
+                () => Navigator.push(context, MaterialPageRoute(builder: (_) => const UmAdvancedPrintScreen())),
+                highlighted: true),
+            _menuCard(context, '🧹', 'مسح جلسات اليوزر مانيجر', 'مسح الجلسات المنتهية بس',
+                () => _clearExpiredWithProgress(context)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _menuCard(BuildContext c, String icon, String title, String sub, VoidCallback onTap, {bool highlighted = false}) {
+    return Card(
+      color: Colors.white,
+      margin: const EdgeInsets.only(bottom: 12),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: highlighted ? const BorderSide(color: Color(0xFFFFC107), width: 2) : BorderSide.none,
+      ),
+      child: ListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        trailing: const Icon(Icons.chevron_left, color: Colors.black38),
+        title: Text('$title $icon', textAlign: TextAlign.right,
+            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+        subtitle: Text(sub, textAlign: TextAlign.right),
+        onTap: onTap,
+      ),
+    );
+  }
 }
 
-class _UserManagerScreenState extends State<UserManagerScreen>
-    with SingleTickerProviderStateMixin {
-  late TabController _tabController;
-
-  List<Map<String, String>> umProfiles = [];
-  List<Map<String, String>> umUsers = [];
-  List<Map<String, String>> umSessions = [];
-  bool loading = true;
+// ---------- مسح سريع + شريط تقدم ----------
+Future<void> _clearExpiredWithProgress(BuildContext context) async {
+  List<String> ids = [];
   String error = '';
+  try {
+    ids = await MtApi.instance.getUMExpiredSessionIds();
+  } catch (e) { error = e.toString(); }
+  if (!context.mounted) return;
 
-  @override
-  void initState() {
+  int done = 0;
+  bool started = false, finished = ids.isEmpty;
+
+  await showDialog(
+    context: context,
+    barrierDismissible: false,
+    builder: (dialogContext) => StatefulBuilder(
+      builder: (context, setDialogState) {
+        if (!started && error.isEmpty && ids.isNotEmpty) {
+          started = true;
+          () async {
+            const batchSize = 100; // مسح سريع: 100 في أمر واحد
+            for (int i = 0; i < ids.length; i += batchSize) {
+              final batch = ids.skip(i).take(batchSize).toList();
+              try { await MtApi.instance.removeUMSessionsFast(batch); } catch (_) {}
+              done += batch.length;
+              if (dialogContext.mounted) setDialogState(() {});
+            }
+            finished = true;
+            if (dialogContext.mounted) setDialogState(() {});
+          }();
+        }
+        return Directionality(
+          textDirection: TextDirection.rtl,
+          child: AlertDialog(
+            title: const Text('مسح الجلسات المنتهية'),
+            content: Column(mainAxisSize: MainAxisSize.min, children: [
+              if (error.isNotEmpty) Text('فشل: $error', style: const TextStyle(color: Colors.red))
+              else if (ids.isEmpty) const Text('ما في جلسات منتهية')
+              else ...[
+                LinearProgressIndicator(value: done / ids.length, minHeight: 10),
+                const SizedBox(height: 12),
+                Text('$done من ${ids.length}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                Text(finished ? 'اكتمل المسح' : 'جاري المسح...'),
+              ],
+            ]),
+            actions: [
+              if (finished || error.isNotEmpty)
+                ElevatedButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('أوكي')),
+            ],
+          ),
+        );
+      },
+    ),
+  );
+}
+
+// ---------- 2) الباقات والمشتركين ----------
+class UserManagerScreen extends StatefulWidget {
+  const UserManagerScreen({super.key});
+  @override State<UserManagerScreen> createState() => _UserManagerScreenState();
+}
+
+class _UserManagerScreenState extends State<UserManagerScreen> with SingleTickerProviderStateMixin {
+  late TabController _tabController;
+  List<Map<String, String>> umProfiles = [], umUsers = [];
+  bool loadingProfiles = true, loadingUsers = true;
+  String errorProfiles = '', errorUsers = '', search = '';
+
+  @override void initState() {
     super.initState();
-    _tabController = TabController(length: 3, vsync: this);
-    _loadAll();
+    _tabController = TabController(length: 2, vsync: this);
+    _loadSequential();
   }
+  @override void dispose() { _tabController.dispose(); super.dispose(); }
 
-  @override
-  void dispose() {
-    _tabController.dispose();
-    super.dispose();
-  }
+  Future<void> _loadSequential() async { await _loadProfiles(); await _loadUsers(); }
 
-  Future<void> _loadAll() async {
-    setState(() {
-      loading = true;
-      error = '';
-    });
+  Future<void> _loadProfiles() async {
+    setState(() { loadingProfiles = true; errorProfiles = ''; });
     try {
-      final results = await Future.wait([
-        MtApi.instance.getUMProfiles(),
-        MtApi.instance.getUMUsers(),
-        MtApi.instance.getUMSessions(),
-      ]);
-      if (mounted) {
-        setState(() {
-          umProfiles = results[0];
-          umUsers = results[1];
+      final d = await MtApi.instance.getUMProfiles();
+      if (mounted) setState(() { umProfiles = d; loadingProfiles = false; });
+    } catch (e) { if (mounted) setState(() { errorProfiles = '$e'; loadingProfiles = false; }); }
+  }
+
+  Future<void> _loadUsers() async {
+    setState(() { loadingUsers = true; errorUsers = ''; });
+    try {
+      final d = await MtApi.instance.getUMUsers();
+      if (mounted) setState(() { umUsers = d; loadingUsers = false; });
+    } catch (e) { if (mounted) setState(() { errorUsers = '$e'; loadingUsers = false; }); }
+  }
+
+  List<Map<String, String>> get filteredProfiles => search.isEmpty ? umProfiles
+      : umProfiles.where((p) => (p['name'] ?? '').toLowerCase().contains(search.toLowerCase())).toList();
+
+  List<Map<String, String>> get filteredUsers => search.isEmpty ? umUsers
+      : umUsers.where((u) => '${u['username'] ?? u['name'] ?? ''} ${u['profile'] ?? ''} ${u['comment'] ?? ''}'
+          .toLowerCase().contains(search.toLowerCase())).toList();
+
+  @override Widget build(BuildContext context) {
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Scaffold(
+        backgroundColor: const Color(0xFFF5F5F0),
+        appBar: AppBar(
+          title: const Text('الباقات والمشتركين', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+          backgroundColor: const Color(0xFF6A4C93),
+          iconTheme: const IconThemeData(color: Colors.white),
+          actions: [IconButton(icon: const Icon(Icons.refresh, color: Colors.white), onPressed: _loadSequential)],
+          bottom: PreferredSize(
+            preferredSize: const Size.fromHeight(110),
+            child: Column(children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                child: TextField(
+                  onChanged: (v) => setState(() => search = v.trim()),
+                  decoration: InputDecoration(
+                    hintText: 'ابحث عن مشترك أو باقة...', prefixIcon: const Icon(Icons.search),
+                    filled: true, fillColor: Colors.white,
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+                  ),
+                ),
+              ),
+              TabBar(controller: _tabController, indicatorColor: Colors.white,
+                  labelColor: Colors.white, unselectedLabelColor: Colors.white70,
+                  tabs: [
+                    Tab(text: 'الباقات (${filteredProfiles.length})'),
+                    Tab(text: 'المشتركين (${filteredUsers.length})'),
+                  ]),
+            ]),
+          ),
+        ),
+        body: TabBarView(controller: _tabController, children: [_profilesTab(), _usersTab()]),
+      ),
+    );
+  }
+
+  Widget _profilesTab() {
+    if (loadingProfiles) return const Center(child: CircularProgressIndicator());
+    if (errorProfiles.isNotEmpty) return Center(child: Text('فشل الباقات: $errorProfiles'));
+    final list = filteredProfiles;
+    if (list.isEmpty) return const Center(child: Text('لا توجد باقات'));
+    return RefreshIndicator(onRefresh: _loadProfiles, child: ListView.builder(
+      padding: const EdgeInsets.all(8), itemCount: list.length,
+      itemBuilder: (_, i) { final p = list[i]; return _card(Icons.card_membership, p['name'] ?? 'بدون اسم', [
+        _row('السرعة', p['rate-limit'] ?? '—'), _row('الصلاحية', p['validity'] ?? '—'),
+        _row('السعر', p['price'] ?? '—'), _row('المشاركون', p['shared-users'] ?? '—'),
+      ]); },
+    ));
+  }
+
+  Widget _usersTab() {
+    if (loadingUsers) return const Center(child: Column(mainAxisAlignment: MainAxisAlignment.center,
+        children: [CircularProgressIndicator(), SizedBox(height: 12), Text('جاري جلب المشتركين...')]));
+    if (errorUsers.isNotEmpty) return Center(child: Text('فشل المشتركين: $errorUsers'));
+    final list = filteredUsers;
+    if (list.isEmpty) return const Center(child: Text('لا يوجد مشتركين'));
+    return RefreshIndicator(onRefresh: _loadUsers, child: ListView.builder(
+      padding: const EdgeInsets.all(8), itemCount: list.length,
+      itemBuilder: (_, i) { final u = list[i]; return _card(Icons.person, u['username'] ?? u['name'] ?? 'بدون اسم', [
+        _row('كلمة السر', u['password'] ?? '—'), _row('الباقة', u['profile'] ?? '—'),
+        if ((u['comment'] ?? '').isNotEmpty) _row('ملاحظات', u['comment']!),
+      ]); },
+    ));
+  }
+}
+
+// ---------- مشترك: كارت ومعلومة وتوليد ----------
+Widget _card(IconData icon, String title, List<Widget> rows) => Card(
+  color: Colors.white, margin: const EdgeInsets.only(bottom: 8),
+  child: Padding(padding: const EdgeInsets.all(12), child: Column(
+    crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [Icon(icon, color: const Color(0xFF6A4C93), size: 22), const SizedBox(width: 8),
+        Expanded(child: Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)))]),
+      const Divider(height: 16), ...rows,
+    ])),
+);
+
+Widget _row(String label, String value) => Padding(
+  padding: const EdgeInsets.symmetric(vertical: 2),
+  child: Row(children: [
+    SizedBox(width: 80, child: Text(label, style: const TextStyle(fontSize: 12, color: Colors.black54, fontWeight: FontWeight.w600))),
+    Expanded(child: Text(value, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold))),
+  ]),
+);
+
+String _randomCode(int len) {
+  const chars = 'abcdefghjkmnpqrstuvwxyz23456789';
+  final r = DateTime.now().microsecondsSinceEpoch;
+  return List.generate(len, (i) => chars[(r >> (i * 3)) % chars.length]).join();
+}
+
+// ---------- 3) إضافة كارت واحد ----------
+class UmAddOneCardScreen extends StatefulWidget {
+  const UmAddOneCardScreen({super.key});
+  @override State<UmAddOneCardScreen> createState() => _UmAddOneCardScreenState();
+}
+class _UmAddOneCardScreenState extends State<UmAddOneCardScreen> {
+  final _network = TextEditingController();
+  List<Map<String, String>> profiles = [];
+  Map<String, String>? selected;
+  String user = '', pass = '';
+  bool loading = true;
+
+  @override void initState() { super.initState(); _load(); }
+  Future<void> _load() async {
+    try { profiles = await MtApi.instance.getUMProfiles(); } catch (_) {}
+    if (mounted) setState(() => loading = false);
+  }
+  void _generate() => setState(() { user = _randomCode(8); pass = _randomCode(8); });
+
+  @override Widget build(BuildContext context) {
+    return Directionality(textDirection: TextDirection.rtl, child: Scaffold(
+      appBar: AppBar(title: const Text('إضافة كارت واحد', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+          backgroundColor: const Color(0xFF6A4C93), iconTheme: const IconThemeData(color: Colors.white)),
+      body: loading ? const Center(child: CircularProgressIndicator()) : ListView(padding: const EdgeInsets.all(16), children: [
+        TextField(controller: _network, onChanged: (_) => setState(() {}),
+            decoration: const InputDecoration(labelText: 'اسم الشبكة', border: OutlineInputBorder(), prefixIcon: Icon(Icons.wifi))),
+        const SizedBox(height: 12),
+        DropdownButtonFormField<Map<String, String>>(
+          value: selected,
+          decoration: const InputDecoration(labelText: 'البروفايل / الباقة', border: OutlineInputBorder(), prefixIcon: Icon(Icons.card_membership)),
+          items: profiles.map((p) => DropdownMenuItem(value: p, child: Text(p['name'] ?? ''))).toList(),
+          onChanged: (v) { setState(() => selected = v); _generate(); },
+        ),
+        const SizedBox(height: 16),
+        if (selected != null) ...[
+          _card(Icons.wifi, _network.text.isEmpty ? 'اسم الشبكة' : _network.text, [
+            _row('الباقة', selected!['name'] ?? '—'), _row('المستخدم', user), _row('كلمة السر', pass),
+            _row('السعر', selected!['price'] ?? '—'), _row('الصلاحية', selected!['validity'] ?? '—'),
+            _row('السرعة', selected!['rate-limit'] ?? '—'),
+          ]),
+          Row(children: [
+            Expanded(child: OutlinedButton.icon(onPressed: _generate, icon: const Icon(Icons.refresh), label: const Text('كارت جديد'))),
+            const SizedBox(width: 8),
+            Expanded(child: ElevatedButton.icon(
+              onPressed: () { /* TODO: اربط قالب PDF عندك هنا */ },
+              icon: const Icon(Icons.print), label: const Text('طباعة'),
+              style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF6A4C93), foregroundColor: Colors.white),
+            )),
+          ]),
+        ] else const Text('اختار الباقة أول، الكارت بيجهز براهو', textAlign: TextAlign.center),
+      ]),
+    ));
+  }
+}
+
+// ---------- 4) الطباعة المتقدمة - باقة واحدة + قوالب ----------
+class UmAdvancedPrintScreen extends StatefulWidget {
+  const UmAdvancedPrintScreen({super.key});
+  @override State<UmAdvancedPrintScreen> createState() => _UmAdvancedPrintScreenState();
+}
+class _UmAdvancedPrintScreenState extends State<UmAdvancedPrintScreen> {
+  final _network = TextEditingController();
+  final _qty = TextEditingController(text: '10');
+  List<Map<String, String>> profiles = [];
+  Map<String, String>? selected;
+  String template = 'القالب الافتراضي';
+  bool loading = true;
+
+  @override void initState() { super.initState(); _load(); }
+  Future<void> _load() async {
+    try { profiles = await MtApi.instance.getUMProfiles(); } catch (_) {}
+    if (mounted) setState(() => loading = false);
+  }
+
+  @override Widget build(BuildContext context) {
+    return Directionality(textDirection: TextDirection.rtl, child: Scaffold(
+      appBar: AppBar(title: const Text('الطباعة المتقدمة', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+          backgroundColor: const Color(0xFF6A4C93), iconTheme: const IconThemeData(color: Colors.white)),
+      body: loading ? const Center(child: CircularProgressIndicator()) : ListView(padding: const EdgeInsets.all(16), children: [
+        TextField(controller: _network, onChanged: (_) => setState(() {}),
+            decoration: const InputDecoration(labelText: 'اسم الشبكة', border: OutlineInputBorder(), prefixIcon: Icon(Icons.wifi))),
+        const SizedBox(height: 12),
+        DropdownButtonFormField<Map<String, String>>(
+          value: selected,
+          decoration: const InputDecoration(labelText: 'الباقة الواحدة', border: OutlineInputBorder(), prefixIcon: Icon(Icons.card_membership)),
+          items: profiles.map((p) => DropdownMenuItem(value: p, child: Text(p['name'] ?? ''))).toList(),
+          onChanged: (v) => setState(() => selected = v),
+        ),
+        const SizedBox(height: 12),
+        DropdownButtonFormField<String>(
+          value: template,
+          decoration: const InputDecoration(labelText: 'القالب', border: OutlineInputBorder(), prefixIcon: Icon(Icons.style)),
+          // TODO: بدّل ديل بأسماء قوالبك الحقيقية
+          items: ['القالب الافتراضي', 'قالب ملون', 'قالب بسيط']
+              .map((t) => DropdownMenuItem(value: t, child: Text(t))).toList(),
+          onChanged: (v) => setState(() => template = v ?? template),
+        ),
+        const SizedBox(height: 12),
+        TextField(controller: _qty, keyboardType: TextInputType.number,
+            decoration: const InputDecoration(labelText: 'عدد الكروت', border: OutlineInputBorder(), prefixIcon: Icon(Icons.numbers))),
+        const SizedBox(height: 16),
+        if (selected != null)
+          _card(Icons.style, template, [
+            _row('الشبكة', _network.text.isEmpty ? '—' : _network.text),
+            _row('الباقة', selected!['name'] ?? '—'),
+            _row('السعر', selected!['price'] ?? '—'),
+            _row('الصلاحية', selected!['validity'] ?? '—'),
+            _row('العدد', _qty.text),
+          ]),
+        ElevatedButton.icon(
+          onPressed: selected == null ? null : () {
+            final qty = int.tryParse(_qty.text) ?? 0;
+            final cards = List.generate(qty, (_) => {'user': _randomCode(8), 'pass': _randomCode(8)});
+            // TODO: مرر cards + selected + template + اسم الشبكة لدالة PDF عندك
+            // printAdvancedPdf(template: template, network: _network.text, profile: selected!, cards: cards);
+            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('جاهز للطباعة: $qty كارت بقالب $template')));
+          },
+          icon: const Icon(Icons.picture_as_pdf), label: const Text('إنشاء PDF وطباعة'),
+          style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF6A4C93), foregroundColor: Colors.white),
+        ),
+      ]),
+    ));
+  }
+}
           umSessions = results[2];
           loading = false;
         });
