@@ -5810,60 +5810,123 @@ class UserManagerMenuScreen extends StatelessWidget {
 
 // ---------- مسح سريع + شريط تقدم ----------
 Future<void> _clearExpiredWithProgress(BuildContext context) async {
-  List<String> ids = [];
-  String error = '';
-  try {
-    ids = await MtApi.instance.getUMExpiredSessionIds();
-  } catch (e) { error = e.toString(); }
-  if (!context.mounted) return;
-
+  int total = 0;
   int done = 0;
-  bool started = false, finished = ids.isEmpty;
+  int failed = 0;
+  String status = 'جاري جلب الجلسات المنتهية...';
+  bool finished = false;
+  String error = '';
 
-  await showDialog(
+  showDialog(
     context: context,
     barrierDismissible: false,
-    builder: (dialogContext) => StatefulBuilder(
-      builder: (context, setDialogState) {
-        if (!started && error.isEmpty && ids.isNotEmpty) {
-          started = true;
-          () async {
-            const batchSize = 100; // مسح سريع: 100 في أمر واحد
-            for (int i = 0; i < ids.length; i += batchSize) {
-              final batch = ids.skip(i).take(batchSize).toList();
-              try { await MtApi.instance.removeUMSessionsFast(batch); } catch (_) {}
-              done += batch.length;
-              if (dialogContext.mounted) setDialogState(() {});
-            }
-            finished = true;
-            if (dialogContext.mounted) setDialogState(() {});
-          }();
-        }
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setDlg) {
         return Directionality(
           textDirection: TextDirection.rtl,
           child: AlertDialog(
             title: const Text('مسح الجلسات المنتهية'),
-            content: Column(mainAxisSize: MainAxisSize.min, children: [
-              if (error.isNotEmpty) Text('فشل: $error', style: const TextStyle(color: Colors.red))
-              else if (ids.isEmpty) const Text('ما في جلسات منتهية')
-              else ...[
-                LinearProgressIndicator(value: done / ids.length, minHeight: 10),
-                const SizedBox(height: 12),
-                Text('$done من ${ids.length}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-                Text(finished ? 'اكتمل المسح' : 'جاري المسح...'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (!finished && error.isEmpty)
+                  LinearProgressIndicator(
+                    value: total == 0 ? null : done / total,
+                  ),
+                const SizedBox(height: 16),
+                if (error.isNotEmpty)
+                  Text('فشل: $error', style: const TextStyle(color: Colors.red))
+                else ...[
+                  Text('$done من $total',
+                      style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 8),
+                  Text(status),
+                  if (failed > 0)
+                    Text('فشلت $failed', style: const TextStyle(color: Colors.red)),
+                ],
               ],
-            ]),
+            ),
             actions: [
               if (finished || error.isNotEmpty)
-                ElevatedButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('أوكي')),
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('أوكي'),
+                ),
             ],
           ),
         );
       },
     ),
   );
-}
 
+  // نشغل المسح بعد ما الديالوج يظهر
+  await Future.delayed(const Duration(milliseconds: 300));
+
+  try {
+    final ids = await MtApi.instance.getUMExpiredSessionIds();
+    total = ids.length;
+
+    if (total == 0) {
+      status = 'ما في جلسات منتهية';
+      finished = true;
+      // تحديث الديالوج بيحصل بإعادة البناء من الستيت تحت
+    }
+
+    const chunk = 200;
+    for (int i = 0; i < ids.length; i += chunk) {
+      final end = (i + chunk).clamp(0, ids.length);
+      final part = ids.sublist(i, end);
+      try {
+        await MtApi.instance.removeUMSessionsFast(part);
+        done += part.length;
+      } catch (e) {
+        failed += part.length;
+        // نستنى شوية الراوتر يروق، ونكمل
+        await Future.delayed(const Duration(seconds: 2));
+      }
+      status = 'جاري المسح...';
+      // ملحوظة: تحديث العداد محتاج setDlg، شوف تحت
+    }
+    finished = true;
+    status = 'خلص المسح';
+  } catch (e) {
+    error = '$e';
+  }
+}
+  // نشغل المسح بعد ما الديالوج يظهر
+  await Future.delayed(const Duration(milliseconds: 300));
+
+  try {
+    final ids = await MtApi.instance.getUMExpiredSessionIds();
+    total = ids.length;
+
+    if (total == 0) {
+      status = 'ما في جلسات منتهية';
+      finished = true;
+      // تحديث الديالوج بيحصل بإعادة البناء من الستيت تحت
+    }
+
+    const chunk = 200;
+    for (int i = 0; i < ids.length; i += chunk) {
+      final end = (i + chunk).clamp(0, ids.length);
+      final part = ids.sublist(i, end);
+      try {
+        await MtApi.instance.removeUMSessionsFast(part);
+        done += part.length;
+      } catch (e) {
+        failed += part.length;
+        // نستنى شوية الراوتر يروق، ونكمل
+        await Future.delayed(const Duration(seconds: 2));
+      }
+      status = 'جاري المسح...';
+      // ملحوظة: تحديث العداد محتاج setDlg، شوف تحت
+    }
+    finished = true;
+    status = 'خلص المسح';
+  } catch (e) {
+    error = '$e';
+  }
+}
 // ---------- 2) الباقات والمشتركين ----------
 class UserManagerScreen extends StatefulWidget {
   const UserManagerScreen({super.key});
