@@ -6267,73 +6267,869 @@ class _UmAddOneCardScreenState extends State<UmAddOneCardScreen> {
   }
 }
 
-// ---------- 4) الطباعة المتقدمة - باقة واحدة + قوالب ----------
+// ==========================================
+// شاشة الطباعة المتقدمة — User Manager
+// ==========================================
 class UmAdvancedPrintScreen extends StatefulWidget {
   const UmAdvancedPrintScreen({super.key});
-  @override State<UmAdvancedPrintScreen> createState() => _UmAdvancedPrintScreenState();
+  @override
+  State<UmAdvancedPrintScreen> createState() => _UmAdvancedPrintScreenState();
 }
-class _UmAdvancedPrintScreenState extends State<UmAdvancedPrintScreen> {
-  final _network = TextEditingController();
-  final _qty = TextEditingController(text: '10');
-  List<Map<String, String>> profiles = [];
-  Map<String, String>? selected;
-  String template = 'القالب الافتراضي';
-  bool loading = true;
 
-  @override void initState() { super.initState(); _load(); }
-  Future<void> _load() async {
-    try { profiles = await MtApi.instance.getUMProfiles(); } catch (_) {}
-    if (mounted) setState(() => loading = false);
+class _UmAdvancedPrintScreenState extends State<UmAdvancedPrintScreen> {
+  final networkCtrl = TextEditingController(text: 'VISATIK NET');
+  final countCtrl = TextEditingController(text: '10');
+  final codeLenCtrl = TextEditingController(text: '8');
+  final passLenCtrl = TextEditingController(text: '6');
+  final prefixCtrl = TextEditingController(text: '');
+  final noteCtrl = TextEditingController(text: '');
+  final colsCtrl = TextEditingController(text: '4');
+  final rowsCtrl = TextEditingController(text: '10');
+
+  String profileName = '';
+  String codeMode = 'numbers';
+  String passwordMode = 'same';
+  int _currentBatch = 1;
+
+  String selectedTemplateType = 'builtin';
+  int selectedBuiltinIndex = 0;
+  int selectedCustomSlot = -1;
+  List<String?> customTemplatePaths = List<String?>.filled(12, null);
+
+  final List<BuiltInTemplate> builtInTemplates = const [
+    BuiltInTemplate(id: 't1', name: 'أبيض وردي نضيف', c1: Color(0xFFFFFFFF), c2: Color(0xFFF6ECF9), border: Color(0xFF6A4C93), pdfC1: PdfColors.white, pdfC2: PdfColor.fromInt(0xFFF6ECF9), pdfBorder: PdfColor.fromInt(0xFF6A4C93)),
+    BuiltInTemplate(id: 't2', name: 'ملكي بنفسجي ذهبي', c1: Color(0xFFF3E5F5), c2: Color(0xFFFFF8E1), border: Color(0xFFD4AF37), pdfC1: PdfColor.fromInt(0xFFF3E5F5), pdfC2: PdfColor.fromInt(0xFFFFF8E1), pdfBorder: PdfColor.fromInt(0xFFD4AF37)),
+    BuiltInTemplate(id: 't3', name: 'أخضر زمردي فاتح', c1: Color(0xFFE8F5E9), c2: Color(0xFFFFFFFF), border: Color(0xFF2E9E5B), pdfC1: PdfColor.fromInt(0xFFE8F5E9), pdfC2: PdfColors.white, pdfBorder: PdfColor.fromInt(0xFF2E9E5B)),
+    BuiltInTemplate(id: 't4', name: 'أزرق سماوي صافي', c1: Color(0xFFE3F2FD), c2: Color(0xFFFFFFFF), border: Color(0xFF1565C0), pdfC1: PdfColor.fromInt(0xFFE3F2FD), pdfC2: PdfColors.white, pdfBorder: PdfColor.fromInt(0xFF1565C0)),
+    BuiltInTemplate(id: 't5', name: 'ذهبي فاخر', c1: Color(0xFFFFFDE7), c2: Color(0xFFFFECB3), border: Color(0xFFB7950B), pdfC1: PdfColor.fromInt(0xFFFFFDE7), pdfC2: PdfColor.fromInt(0xFFFFECB3), pdfBorder: PdfColor.fromInt(0xFFB7950B)),
+    BuiltInTemplate(id: 't6', name: 'فيروزي حديث', c1: Color(0xFFE0F7FA), c2: Color(0xFFF1F8E9), border: Color(0xFF00838F), pdfC1: PdfColor.fromInt(0xFFE0F7FA), pdfC2: PdfColor.fromInt(0xFFF1F8E9), pdfBorder: PdfColor.fromInt(0xFF00838F)),
+    BuiltInTemplate(id: 't7', name: 'برتقالي دافئ', c1: Color(0xFFFFF3E0), c2: Color(0xFFFFFFFF), border: Color(0xFFEF6C00), pdfC1: PdfColor.fromInt(0xFFFFF3E0), pdfC2: PdfColors.white, pdfBorder: PdfColor.fromInt(0xFFEF6C00)),
+    BuiltInTemplate(id: 't8', name: 'كلاسيك أبيض سادة', c1: Color(0xFFFFFFFF), c2: Color(0xFFF8F9FA), border: Color(0xFF424242), pdfC1: PdfColors.white, pdfC2: PdfColor.fromInt(0xFFF8F9FA), pdfBorder: PdfColor.fromInt(0xFF424242)),
+    BuiltInTemplate(id: 't9', name: '2 GB', c1: Color(0xFFFFFFFF), c2: Color(0xFFF5F9FF), border: Color(0xFF1565C0), pdfC1: PdfColors.white, pdfC2: PdfColor.fromInt(0xFFF5F9FF), pdfBorder: PdfColor.fromInt(0xFF1565C0), assetPath: 'assets/templates/tpl_1.png'),
+    BuiltInTemplate(id: 't10', name: '10 GB', c1: Color(0xFFFFFFFF), c2: Color(0xFFF5F9FF), border: Color(0xFF1565C0), pdfC1: PdfColors.white, pdfC2: PdfColor.fromInt(0xFFF5F9FF), pdfBorder: PdfColor.fromInt(0xFF1565C0), assetPath: 'assets/templates/tpl_2.png'),
+    BuiltInTemplate(id: 't11', name: '30 GB', c1: Color(0xFFFFFFFF), c2: Color(0xFFF5F9FF), border: Color(0xFF1565C0), pdfC1: PdfColors.white, pdfC2: PdfColor.fromInt(0xFFF5F9FF), pdfBorder: PdfColor.fromInt(0xFF1565C0), assetPath: 'assets/templates/tpl_3.png'),
+    BuiltInTemplate(id: 't12', name: '1 GB', c1: Color(0xFFFFFFFF), c2: Color(0xFFF5F9FF), border: Color(0xFF1565C0), pdfC1: PdfColors.white, pdfC2: PdfColor.fromInt(0xFFF5F9FF), pdfBorder: PdfColor.fromInt(0xFF1565C0), assetPath: 'assets/templates/tpl_4.png'),
+    BuiltInTemplate(id: 't13', name: 'سهم أزرق', c1: Color(0xFFFFFFFF), c2: Color(0xFFF5F9FF), border: Color(0xFF1565C0), pdfC1: PdfColors.white, pdfC2: PdfColor.fromInt(0xFFF5F9FF), pdfBorder: PdfColor.fromInt(0xFF1565C0), assetPath: 'assets/templates/tpl_5.png'),
+    BuiltInTemplate(id: 't14', name: 'سهم يمين', c1: Color(0xFFFFFFFF), c2: Color(0xFFF5F9FF), border: Color(0xFF1565C0), pdfC1: PdfColors.white, pdfC2: PdfColor.fromInt(0xFFF5F9FF), pdfBorder: PdfColor.fromInt(0xFF1565C0), assetPath: 'assets/templates/tpl_6.png'),
+    BuiltInTemplate(id: 't15', name: 'WiFi يسار', c1: Color(0xFFFFFFFF), c2: Color(0xFFFFFFFF), border: Color(0xFF424242), pdfC1: PdfColors.white, pdfC2: PdfColors.white, pdfBorder: PdfColor.fromInt(0xFF424242), assetPath: 'assets/templates/tpl_7.png'),
+    BuiltInTemplate(id: 't16', name: 'WiFi موجة', c1: Color(0xFFFFFFFF), c2: Color(0xFFFFFFFF), border: Color(0xFF212121), pdfC1: PdfColors.white, pdfC2: PdfColors.white, pdfBorder: PdfColor.fromInt(0xFF212121), assetPath: 'assets/templates/tpl_8.png'),
+    BuiltInTemplate(id: 't17', name: 'إطار أزرق', c1: Color(0xFFFFFFFF), c2: Color(0xFFF5F9FF), border: Color(0xFF1565C0), pdfC1: PdfColors.white, pdfC2: PdfColor.fromInt(0xFFF5F9FF), pdfBorder: PdfColor.fromInt(0xFF1565C0), assetPath: 'assets/templates/tpl_9.png'),
+    BuiltInTemplate(id: 't18', name: 'WiFi يمين', c1: Color(0xFFFFFFFF), c2: Color(0xFFFFFFFF), border: Color(0xFF424242), pdfC1: PdfColors.white, pdfC2: PdfColors.white, pdfBorder: PdfColor.fromInt(0xFF424242), assetPath: 'assets/templates/tpl_10.png'),
+  ];
+
+  bool loading = true;
+  bool generating = false;
+  String status = '';
+  int completed = 0;
+  int total = 0;
+  List<Map<String, String>> profiles = [];
+
+  double nameX = 0.28, nameY = 0.08;
+  double userX = 0.25, userY = 0.36;
+  double passX = 0.28, passY = 0.50;
+  double profileX = 0.10, profileY = 0.60;
+  double validityX = 0.10, validityY = 0.70;
+  double uptimeX = 0.55, uptimeY = 0.70;
+  double transferX = 0.10, transferY = 0.80;
+  double priceX = 0.55, priceY = 0.80;
+  double noteX = 0.05, noteY = 0.92;
+
+  bool showName = true;
+  bool showUser = true;
+  bool showPass = true;
+  bool showProfile = true;
+  bool showValidity = true;
+  bool showUptime = true;
+  bool showTransfer = true;
+  bool showPrice = true;
+  bool showNote = true;
+
+  String selectedElement = 'user';
+
+  Map<String, double> fontSizes = {
+    'name': 13.0, 'user': 16.0, 'pass': 11.0,
+    'profile': 11.0, 'validity': 10.0, 'uptime': 10.0,
+    'transfer': 10.0, 'price': 11.0, 'note': 9.0,
+  };
+
+  Map<String, Color> fontColors = {
+    'name': const Color(0xFF6A4C93),
+    'user': Colors.black,
+    'pass': Colors.red.shade800,
+    'profile': Colors.black87,
+    'validity': Colors.black87,
+    'uptime': Colors.green.shade900,
+    'transfer': Colors.blue.shade800,
+    'price': Colors.deepOrange,
+    'note': Colors.black54,
+  };
+
+  double previewW = 0, previewH = 0;
+
+  static const _prefTplType = 'um_tpl_type';
+  static const _prefBuiltinIdx = 'um_builtin_idx';
+  static const _prefCustomSlot = 'um_custom_slot';
+
+  @override
+  void initState() { super.initState(); _initAll(); }
+
+  Future<void> _initAll() async {
+    await _loadSavedTemplates();
+    await _loadProfiles();
+    await _loadNextBatch();
   }
 
-  @override Widget build(BuildContext context) {
-    return Directionality(textDirection: TextDirection.rtl, child: Scaffold(
-      appBar: AppBar(title: const Text('الطباعة المتقدمة', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-          backgroundColor: const Color(0xFF6A4C93), iconTheme: const IconThemeData(color: Colors.white)),
-      body: loading ? const Center(child: CircularProgressIndicator()) : ListView(padding: const EdgeInsets.all(16), children: [
-        TextField(controller: _network, onChanged: (_) => setState(() {}),
-            decoration: const InputDecoration(labelText: 'اسم الشبكة', border: OutlineInputBorder(), prefixIcon: Icon(Icons.wifi))),
-        const SizedBox(height: 12),
-        DropdownButtonFormField<Map<String, String>>(
-          value: selected,
-          decoration: const InputDecoration(labelText: 'الباقة الواحدة', border: OutlineInputBorder(), prefixIcon: Icon(Icons.card_membership)),
-          items: profiles.map((p) => DropdownMenuItem(value: p, child: Text(p['name'] ?? ''))).toList(),
-          onChanged: (v) => setState(() => selected = v),
-        ),
-        const SizedBox(height: 12),
-        DropdownButtonFormField<String>(
-          value: template,
-          decoration: const InputDecoration(labelText: 'القالب', border: OutlineInputBorder(), prefixIcon: Icon(Icons.style)),
-          // TODO: بدّل ديل بأسماء قوالبك الحقيقية
-          items: ['القالب الافتراضي', 'قالب ملون', 'قالب بسيط']
-              .map((t) => DropdownMenuItem(value: t, child: Text(t))).toList(),
-          onChanged: (v) => setState(() => template = v ?? template),
-        ),
-        const SizedBox(height: 12),
-        TextField(controller: _qty, keyboardType: TextInputType.number,
-            decoration: const InputDecoration(labelText: 'عدد الكروت', border: OutlineInputBorder(), prefixIcon: Icon(Icons.numbers))),
-        const SizedBox(height: 16),
-        if (selected != null)
-          _card(Icons.style, template, [
-            _row('الشبكة', _network.text.isEmpty ? '—' : _network.text),
-            _row('الباقة', selected!['name'] ?? '—'),
-            _row('السعر', selected!['price'] ?? '—'),
-            _row('الصلاحية', selected!['validity'] ?? '—'),
-            _row('العدد', _qty.text),
+  Future<void> _loadSavedTemplates() async {
+    final prefs = await SharedPreferences.getInstance();
+    final savedList = prefs.getStringList('custom_template_slots');
+    if (savedList != null && savedList.length == 12) {
+      for (int i = 0; i < 12; i++) {
+        final p = savedList[i];
+        if (p.isNotEmpty && File(p).existsSync()) customTemplatePaths[i] = p;
+      }
+    }
+    final tType = prefs.getString(_prefTplType) ?? 'builtin';
+    final bIdx = prefs.getInt(_prefBuiltinIdx) ?? 0;
+    final cSlot = prefs.getInt(_prefCustomSlot) ?? -1;
+    if (mounted) {
+      setState(() {
+        selectedTemplateType = tType;
+        selectedBuiltinIndex = bIdx.clamp(0, builtInTemplates.length - 1);
+        selectedCustomSlot = cSlot;
+      });
+    }
+  }
+
+  Future<void> _saveTemplateSelection() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_prefTplType, selectedTemplateType);
+    await prefs.setInt(_prefBuiltinIdx, selectedBuiltinIndex);
+    await prefs.setInt(_prefCustomSlot, selectedCustomSlot);
+  }
+
+  Future<void> _loadProfiles() async {
+    try {
+      final p = await MtApi.instance.getUMProfilesWithLimitations();
+      if (mounted) {
+        setState(() {
+          profiles = p;
+          if (p.isNotEmpty) profileName = p.first['name'] ?? '';
+          loading = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() { loading = false; status = 'فشل: $e'; });
+    }
+  }
+
+  Future<void> _loadNextBatch() async {
+    try {
+      final routerKey = MtApi.instance.lastHost ?? 'unknown';
+      final next = await UmBatchCounterService.nextBatch(routerKey);
+      if (mounted) {
+        setState(() {
+          _currentBatch = next;
+          final today = DateTime.now();
+          final dateStr = '${today.year}-${today.month.toString().padLeft(2, '0')}-${today.day.toString().padLeft(2, '0')}';
+          noteCtrl.text = 'B:$next $dateStr';
+        });
+      }
+    } catch (_) {}
+  }
+
+  int _effectiveBatch() {
+    final m = RegExp(r'B:(\d+)').firstMatch(noteCtrl.text);
+    return m != null ? (int.tryParse(m.group(1)!) ?? _currentBatch) : _currentBatch;
+  }
+
+  String _randomPass(int len) {
+    const chars = 'abcdefghjkmnpqrstuvwxyz23456789';
+    final rnd = Random.secure();
+    return List.generate(len, (_) => chars[rnd.nextInt(chars.length)]).join();
+  }
+
+  PdfColor _toPdfColor(Color c) {
+    if (c == Colors.blue.shade800) return PdfColors.blue800;
+    if (c == Colors.red.shade800) return PdfColors.red800;
+    if (c == Colors.green.shade900 || c == Colors.green.shade800) return PdfColors.green900;
+    if (c == const Color(0xFF6A4C93)) return PdfColors.purple800;
+    if (c == Colors.deepOrange) return PdfColors.orange900;
+    if (c == Colors.black54) return PdfColors.grey700;
+    return PdfColors.black;
+  }
+
+  String _elementTitle(String key) {
+    switch (key) {
+      case 'name': return 'اسم الشبكة';
+      case 'user': return 'اسم المستخدم';
+      case 'pass': return 'كلمة السر';
+      case 'profile': return 'اسم الباقة';
+      case 'validity': return 'الصلاحية';
+      case 'uptime': return 'الزمن';
+      case 'transfer': return 'الحجم';
+      case 'price': return 'السعر';
+      case 'note': return 'ملاحظة';
+      default: return '';
+    }
+  }
+
+  Map<String, String>? get _selectedProfileObj {
+    for (final p in profiles) {
+      if ((p['name'] ?? '') == profileName) return p;
+    }
+    return null;
+  }
+
+  String _profileField(String field) {
+    final p = _selectedProfileObj;
+    if (p == null) return '—';
+    final v = (p[field] ?? '').toString().trim();
+    return v.isEmpty ? '—' : v;
+  }
+
+  @override
+  void dispose() {
+    networkCtrl.dispose(); countCtrl.dispose(); codeLenCtrl.dispose();
+    passLenCtrl.dispose(); prefixCtrl.dispose(); noteCtrl.dispose();
+    colsCtrl.dispose(); rowsCtrl.dispose();
+    super.dispose();
+  }
+
+  void _openTemplateStore() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: const Color(0xFFF3F2F7),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (ctx) {
+        return StatefulBuilder(builder: (ctx, setModalState) {
+          return Directionality(
+            textDirection: TextDirection.rtl,
+            child: SizedBox(
+              height: MediaQuery.of(context).size.height * 0.78,
+              child: Column(children: [
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: const BoxDecoration(color: Color(0xFF6A4C93), borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+                  child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                    const Text('🛒 متجر القوالب', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
+                    IconButton(icon: const Icon(Icons.close, color: Colors.white), onPressed: () => Navigator.pop(ctx)),
+                  ]),
+                ),
+                Expanded(
+                  child: ListView(
+                    padding: EdgeInsets.fromLTRB(12, 12, 12, 12 + MediaQuery.of(context).padding.bottom),
+                    children: [
+                      Text('1. قوالب جاهزة (${builtInTemplates.length}):', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Color(0xFF6A4C93))),
+                      const SizedBox(height: 8),
+                      GridView.builder(
+                        shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
+                        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2, childAspectRatio: 2.1, crossAxisSpacing: 8, mainAxisSpacing: 8),
+                        itemCount: builtInTemplates.length,
+                        itemBuilder: (_, i) {
+                          final t = builtInTemplates[i];
+                          final isSel = selectedTemplateType == 'builtin' && selectedBuiltinIndex == i;
+                          final hasAsset = t.assetPath != null;
+                          return GestureDetector(
+                            onTap: () async {
+                              setState(() { selectedTemplateType = 'builtin'; selectedBuiltinIndex = i; });
+                              setModalState(() {});
+                              await _saveTemplateSelection();
+                            },
+                            child: Container(
+                              decoration: BoxDecoration(
+                                color: hasAsset ? Colors.white : null,
+                                gradient: !hasAsset ? LinearGradient(colors: [t.c1, t.c2]) : null,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(color: isSel ? const Color(0xFF2E9E5B) : t.border, width: isSel ? 3 : 1.5),
+                              ),
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(10),
+                                child: Stack(fit: StackFit.expand, children: [
+                                  if (hasAsset) Image.asset(t.assetPath!, fit: BoxFit.cover)
+                                  else Center(child: Text(t.name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.black87))),
+                                  if (hasAsset) Positioned(bottom: 4, right: 4, child: Container(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2), decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(6)), child: Text(t.name, style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)))),
+                                  if (isSel) const Positioned(top: 6, left: 6, child: CircleAvatar(radius: 11, backgroundColor: Color(0xFF2E9E5B), child: Icon(Icons.check, size: 14, color: Colors.white))),
+                                ]),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                      const SizedBox(height: 18),
+                      const Text('2. قوالبك الخاصة (12 خانة مشتركة مع الهوتسبوت):', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Color(0xFF6A4C93))),
+                      const SizedBox(height: 8),
+                      GridView.builder(
+                        shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
+                        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, childAspectRatio: 1.4, crossAxisSpacing: 8, mainAxisSpacing: 8),
+                        itemCount: 12,
+                        itemBuilder: (_, i) {
+                          final path = customTemplatePaths[i];
+                          final hasImg = path != null && File(path).existsSync();
+                          final isSel = selectedTemplateType == 'custom' && selectedCustomSlot == i;
+                          return GestureDetector(
+                            onTap: () async {
+                              if (!hasImg) return;
+                              setState(() { selectedTemplateType = 'custom'; selectedCustomSlot = i; });
+                              setModalState(() {});
+                              await _saveTemplateSelection();
+                            },
+                            child: Container(
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(color: isSel ? const Color(0xFF2E9E5B) : Colors.grey.shade400, width: isSel ? 3 : 1.2),
+                              ),
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(10),
+                                child: hasImg
+                                  ? Stack(fit: StackFit.expand, children: [
+                                      Image.file(File(path), fit: BoxFit.cover),
+                                      if (isSel) const Positioned(top: 4, left: 4, child: CircleAvatar(radius: 11, backgroundColor: Color(0xFF2E9E5B), child: Icon(Icons.check, size: 14, color: Colors.white))),
+                                    ])
+                                  : Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                                      Icon(Icons.add_photo_alternate_outlined, color: Colors.grey.shade600, size: 26),
+                                      const SizedBox(height: 2),
+                                      Text('خانة ${i + 1}', style: TextStyle(fontSize: 11, color: Colors.grey.shade700)),
+                                    ]),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+              ]),
+            ),
+          );
+        });
+      },
+    );
+  }
+
+  Future<void> _createAndPrint() async {
+    if (generating) return;
+    if (profileName.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('اختر باقة أولاً')));
+      return;
+    }
+    final prof = _selectedProfileObj;
+    if (prof == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('الباقة المختارة غير موجودة')));
+      return;
+    }
+    final count = (int.tryParse(countCtrl.text.trim()) ?? 1).clamp(1, 10000);
+    final codeLen = (int.tryParse(codeLenCtrl.text.trim()) ?? 8).clamp(4, 24);
+    final passLen = (int.tryParse(passLenCtrl.text.trim()) ?? 6).clamp(4, 24);
+    final prefix = prefixCtrl.text.trim();
+
+    setState(() {
+      generating = true;
+      status = 'جاري تجهيز الأكواد...';
+      completed = 0;
+      total = count;
+    });
+
+    try {
+      final rawCodes = await generateUMUniqueCodes(count, codeLen, mode: codeMode);
+      final List<UmCardData> cards = [];
+      final List<Map<String, String>> umUsers = [];
+
+      for (final raw in rawCodes) {
+        final fullCode = '$prefix$raw';
+        String pass = '';
+        if (passwordMode == 'same') pass = fullCode;
+        else if (passwordMode == 'random') pass = _randomPass(passLen);
+
+        cards.add(UmCardData(
+          username: fullCode,
+          password: pass,
+          network: networkCtrl.text.trim(),
+          profileName: profileName,
+          validity: (prof['validity'] ?? '').toString(),
+          price: (prof['price'] ?? '').toString(),
+          uptimeLimit: (prof['uptime-limit'] ?? '').toString(),
+          transferLimit: (prof['transfer-limit'] ?? '').toString(),
+          rateLimit: (prof['rate-limit'] ?? '').toString(),
+          note: noteCtrl.text.trim(),
+        ));
+
+        umUsers.add({
+          'username': fullCode,
+          if (pass.isNotEmpty) 'password': pass,
+          'profile': profileName,
+          if (noteCtrl.text.trim().isNotEmpty) 'comment': noteCtrl.text.trim(),
+        });
+      }
+
+      setState(() => status = 'جاري الإرسال (0/$count)...');
+      final created = await MtApi.instance.createUMUsersBulk(umUsers, (c, t, f) {
+        if (mounted) setState(() { completed = c; total = t; status = 'جاري الإضافة للراوتر: $c / $t'; });
+      });
+
+      if (mounted) setState(() { completed = total; status = 'جاري تجهيز PDF...'; });
+
+      pw.Font? arabicFont;
+      try { arabicFont = await PdfGoogleFonts.cairoBold(); } catch (_) {}
+      final pdf = pw.Document(theme: arabicFont != null ? pw.ThemeData.withFont(base: arabicFont, bold: arabicFont) : null);
+
+      final activeBuiltIn = builtInTemplates[selectedBuiltinIndex];
+
+      pw.MemoryImage? customBgImage;
+      if (selectedTemplateType == 'custom' && selectedCustomSlot >= 0 && customTemplatePaths[selectedCustomSlot] != null) {
+        final f = File(customTemplatePaths[selectedCustomSlot]!);
+        if (f.existsSync()) customBgImage = pw.MemoryImage(await f.readAsBytes());
+      } else if (selectedTemplateType == 'builtin' && activeBuiltIn.assetPath != null) {
+        try {
+          final data = await rootBundle.load(activeBuiltIn.assetPath!);
+          customBgImage = pw.MemoryImage(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
+        } catch (_) {}
+      }
+
+      const double pdfW = 595.28, pdfH = 841.89;
+      final int cols = (int.tryParse(colsCtrl.text.trim()) ?? 4).clamp(1, 10);
+      final int rows = (int.tryParse(rowsCtrl.text.trim()) ?? 10).clamp(1, 30);
+      final int perPage = cols * rows;
+      const double pageMargin = 14.0, cellGap = 4.0, safety = 1.0;
+      final double usableW = pdfW - (pageMargin * 2) - safety;
+      final double usableH = pdfH - (pageMargin * 2) - safety;
+      final double cardW = (usableW - (cellGap * (cols - 1))) / cols;
+      final double cardH = (usableH - (cellGap * (rows - 1))) / rows;
+      final double scaleFactor = (cardW / (previewW > 0 ? previewW : 320.0)).clamp(0.32, 1.2);
+
+      for (int pageStart = 0; pageStart < cards.length; pageStart += perPage) {
+        final pageSlice = cards.sublist(pageStart, (pageStart + perPage > cards.length) ? cards.length : pageStart + perPage);
+        pdf.addPage(pw.Page(
+          pageFormat: PdfPageFormat.a4,
+          margin: const pw.EdgeInsets.all(pageMargin),
+          build: (_) => pw.Column(children: List.generate(rows, (r) {
+            return pw.Padding(
+              padding: pw.EdgeInsets.only(bottom: r == rows - 1 ? 0 : cellGap),
+              child: pw.Row(children: List.generate(cols, (c) {
+                final idx = r * cols + c;
+                if (idx >= pageSlice.length) {
+                  return pw.Container(width: cardW, height: cardH, margin: pw.EdgeInsets.only(right: c == cols - 1 ? 0 : cellGap));
+                }
+                final card = pageSlice[idx];
+                final showPassPdf = showPass && passwordMode == 'random' && card.password.isNotEmpty && card.password != card.username;
+                return pw.Container(
+                  width: cardW, height: cardH,
+                  margin: pw.EdgeInsets.only(right: c == cols - 1 ? 0 : cellGap),
+                  decoration: pw.BoxDecoration(
+                    color: customBgImage == null ? activeBuiltIn.pdfC1 : null,
+                    border: pw.Border.all(color: activeBuiltIn.pdfBorder, width: 0.8),
+                    borderRadius: pw.BorderRadius.circular(3),
+                  ),
+                  child: pw.Stack(children: [
+                    if (customBgImage != null) pw.Positioned.fill(child: pw.Image(customBgImage, fit: pw.BoxFit.cover)),
+                    if (showName) _pdfText(card.network, 'name', nameX, nameY, cardW, cardH, scaleFactor, rtl: true),
+                    if (showUser) _pdfText(card.username, 'user', userX, userY, cardW, cardH, scaleFactor, ltr: true),
+                    if (showPassPdf) _pdfText('Pass: ${card.password}', 'pass', passX, passY, cardW, cardH, scaleFactor, ltr: true),
+                    if (showProfile) _pdfText(card.profileName, 'profile', profileX, profileY, cardW, cardH, scaleFactor, rtl: true),
+                    if (showValidity && card.validity.isNotEmpty) _pdfText('${card.validity}', 'validity', validityX, validityY, cardW, cardH, scaleFactor, rtl: true),
+                    if (showUptime && card.uptimeLimit.isNotEmpty) _pdfText('${card.uptimeLimit}', 'uptime', uptimeX, uptimeY, cardW, cardH, scaleFactor, rtl: true),
+                    if (showTransfer && card.transferLimit.isNotEmpty) _pdfText('${card.transferLimit}', 'transfer', transferX, transferY, cardW, cardH, scaleFactor, rtl: true),
+                    if (showPrice && card.price.isNotEmpty) _pdfText('${card.price}', 'price', priceX, priceY, cardW, cardH, scaleFactor, rtl: true),
+                    if (showNote && card.note.isNotEmpty) _pdfText(card.note, 'note', noteX, noteY, cardW, cardH, scaleFactor, rtl: true),
+                  ]),
+                );
+              })),
+            );
+          })),
+        ));
+      }
+
+      final bytes = await pdf.save();
+      final usernames = cards.map((e) => e.username).toList();
+      final savedBatch = await _savePdfToHistory(
+        bytes: bytes, usernames: usernames,
+        profileLabel: profileName,
+      );
+
+      try {
+        final usedBatch = _effectiveBatch();
+        final routerKey = MtApi.instance.lastHost ?? 'unknown';
+        await UmBatchCounterService.setUsedBatch(routerKey, usedBatch);
+        final next = await UmBatchCounterService.nextBatch(routerKey);
+        if (mounted) {
+          setState(() {
+            _currentBatch = next;
+            final today = DateTime.now();
+            final dateStr = '${today.year}-${today.month.toString().padLeft(2, '0')}-${today.day.toString().padLeft(2, '0')}';
+            noteCtrl.text = 'B:$next $dateStr';
+          });
+        }
+      } catch (_) {}
+
+      if (mounted) {
+        setState(() { generating = false; status = 'تم إنشاء وحفظ $created كرت'; });
+        _showResultSheet(bytes: bytes, usernames: usernames, batch: savedBatch);
+      }
+    } catch (e) {
+      if (mounted) setState(() { generating = false; status = 'خطأ: $e'; });
+    }
+  }
+
+  pw.Widget _pdfText(String text, String key, double x, double y, double cardW, double cardH, double scaleFactor, {bool rtl = false, bool ltr = false}) {
+    return pw.Positioned(
+      left: x * cardW, top: y * cardH,
+      child: pw.Directionality(
+        textDirection: rtl ? pw.TextDirection.rtl : pw.TextDirection.ltr,
+        child: pw.Text(text, style: pw.TextStyle(
+          fontSize: (fontSizes[key]! * scaleFactor).clamp(5.0, 22.0),
+          fontWeight: pw.FontWeight.bold,
+          color: _toPdfColor(fontColors[key]!),
+        )),
+      ),
+    );
+  }
+
+  Future<SavedPdfBatch> _savePdfToHistory({
+    required Uint8List bytes,
+    required List<String> usernames,
+    required String profileLabel,
+  }) async {
+    final now = DateTime.now();
+    final dateStr = '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')} ${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
+    final netName = networkCtrl.text.trim().isEmpty ? 'VISATIK' : networkCtrl.text.trim();
+    final title = '$netName | $profileLabel (${usernames.length} كرت)';
+
+    final histDir = Directory('${Directory.systemTemp.parent.path}/visatik_pdfs');
+    if (!histDir.existsSync()) histDir.createSync(recursive: true);
+
+    final id = 'um_${now.millisecondsSinceEpoch}';
+    final filePath = '${histDir.path}/$id.pdf';
+    await File(filePath).writeAsBytes(bytes);
+
+    final batch = SavedPdfBatch(id: id, title: title, filePath: filePath, dateStr: dateStr, codes: usernames);
+    final prefs = await SharedPreferences.getInstance();
+    final existing = prefs.getStringList('saved_um_pdf_batches') ?? [];
+    existing.insert(0, jsonEncode(batch.toJson()));
+    await prefs.setStringList('saved_um_pdf_batches', existing);
+    return batch;
+  }
+
+  void _showResultSheet({required Uint8List bytes, required List<String> usernames, required SavedPdfBatch batch}) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + MediaQuery.of(ctx).padding.bottom),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Text('تم إنشاء الكروت بنجاح ✅', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
+            const SizedBox(height: 4),
+            Text('${usernames.length} كرت', style: const TextStyle(fontSize: 13, color: Colors.black54)),
+            const Divider(height: 24),
+            ListTile(
+              leading: const Icon(Icons.share, color: Color(0xFF6A4C93)),
+              title: const Text('مشاركة (واتساب / ماسنجر)', style: TextStyle(fontWeight: FontWeight.bold)),
+              onTap: () async {
+                Navigator.pop(ctx);
+                await Printing.sharePdf(bytes: bytes, filename: '${batch.title}.pdf');
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.open_in_new, color: Color(0xFF2E9E5B)),
+              title: const Text('فتح PDF', style: TextStyle(fontWeight: FontWeight.bold)),
+              onTap: () async {
+                Navigator.pop(ctx);
+                await Printing.layoutPdf(onLayout: (_) async => bytes);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.delete, color: Colors.red),
+              title: const Text('حذف', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.red)),
+              onTap: () async {
+                Navigator.pop(ctx);
+                await _askDeleteBatch(usernames: usernames, batch: batch);
+              },
+            ),
           ]),
-        ElevatedButton.icon(
-          onPressed: selected == null ? null : () {
-            final qty = int.tryParse(_qty.text) ?? 0;
-            final cards = List.generate(qty, (_) => {'user': _randomCode(8), 'pass': _randomCode(8)});
-            // TODO: مرر cards + selected + template + اسم الشبكة لدالة PDF عندك
-            // printAdvancedPdf(template: template, network: _network.text, profile: selected!, cards: cards);
-            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('جاهز للطباعة: $qty كارت بقالب $template')));
-          },
-          icon: const Icon(Icons.picture_as_pdf), label: const Text('إنشاء PDF وطباعة'),
-          style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF6A4C93), foregroundColor: Colors.white),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _removeBatchFromHistory(SavedPdfBatch batch) async {
+    final f = File(batch.filePath);
+    if (f.existsSync()) { try { await f.delete(); } catch (_) {} }
+    final prefs = await SharedPreferences.getInstance();
+    final list = prefs.getStringList('saved_um_pdf_batches') ?? [];
+    list.removeWhere((e) {
+      try { return jsonDecode(e)['id'] == batch.id; } catch (_) { return false; }
+    });
+    await prefs.setStringList('saved_um_pdf_batches', list);
+  }
+
+  Future<void> _askDeleteBatch({required List<String> usernames, required SavedPdfBatch batch}) async {
+    final result = await showDialog<String>(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          backgroundColor: Colors.white,
+          title: const Text('تأكيد الحذف', style: TextStyle(color: Colors.black87)),
+          content: const Text('اختر طريقة الحذف:\n• من الراوتر + السجل: يحذف الكروت من الراوتر + PDF\n• من السجل فقط: يحذف PDF فقط', style: TextStyle(color: Colors.black87)),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+            TextButton(onPressed: () => Navigator.pop(ctx, 'history'), child: const Text('من السجل فقط', style: TextStyle(color: Colors.orange, fontWeight: FontWeight.bold))),
+            TextButton(onPressed: () => Navigator.pop(ctx, 'router'), child: const Text('من الراوتر + السجل', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold))),
+          ],
+        ),
+      ),
+    );
+    if (result == 'router') {
+      try {
+        await MtApi.instance.deleteUMUsersByNames(usernames);
+        await _removeBatchFromHistory(batch);
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم حذف الكروت من الراوتر والسجل'), backgroundColor: Colors.green));
+      } catch (e) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('خطأ: $e'), backgroundColor: Colors.red));
+      }
+    } else if (result == 'history') {
+      await _removeBatchFromHistory(batch);
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم حذف الملف من السجل فقط'), backgroundColor: Colors.orange));
+    }
+  }
+
+  Widget _colorDot(Color color) {
+    final isSelected = fontColors[selectedElement] == color;
+    return GestureDetector(
+      onTap: () => setState(() => fontColors[selectedElement] = color),
+      child: Container(
+        width: 28, height: 28,
+        decoration: BoxDecoration(
+          color: color, shape: BoxShape.circle,
+          border: Border.all(color: isSelected ? const Color(0xFFE6B800) : Colors.white, width: isSelected ? 3 : 1.5),
+        ),
+      ),
+    );
+  }
+
+  Widget _visatikRow({required String label, required Widget child}) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: Colors.grey.shade300)),
+      child: Row(children: [
+        Expanded(flex: 2, child: Text(label, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.black87))),
+        Expanded(flex: 3, child: Container(height: 38, padding: const EdgeInsets.symmetric(horizontal: 8), decoration: BoxDecoration(color: const Color(0xFFF9F9FB), borderRadius: BorderRadius.circular(10), border: Border.all(color: Colors.grey.shade300)), child: Center(child: child))),
+      ]),
+    );
+  }
+
+  Widget _toggleRow({required String label, required bool value, required ValueChanged<bool> onChanged, required Widget child}) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: Colors.grey.shade300)),
+      child: Row(children: [
+        Expanded(flex: 2, child: Text(label, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.black87))),
+        Expanded(flex: 3, child: Container(height: 38, padding: const EdgeInsets.symmetric(horizontal: 8), decoration: BoxDecoration(color: const Color(0xFFF9F9FB), borderRadius: BorderRadius.circular(10), border: Border.all(color: Colors.grey.shade300)), child: child)),
+        const SizedBox(width: 8),
+        GestureDetector(
+          onTap: () => onChanged(!value),
+          child: Container(
+            width: 32, height: 32,
+            decoration: BoxDecoration(color: value ? const Color(0xFF2E9E5B) : Colors.grey.shade300, borderRadius: BorderRadius.circular(8)),
+            child: Icon(Icons.check, color: value ? Colors.white : Colors.transparent, size: 20),
+          ),
         ),
       ]),
-    ));
+    );
+  }
+
+  Widget _draggable(String key, String text, double x, double y, Function(double, double) onUpdate) {
+    final isSelected = selectedElement == key;
+    return Positioned(
+      left: x * previewW, top: y * previewH,
+      child: GestureDetector(
+        onTap: () => setState(() => selectedElement = key),
+        onPanUpdate: (details) {
+          setState(() => selectedElement = key);
+          double nx = x + details.delta.dx / previewW;
+          double ny = y + details.delta.dy / previewH;
+          onUpdate(nx.clamp(0.0, 0.85), ny.clamp(0.0, 0.85));
+        },
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+          decoration: BoxDecoration(
+            color: isSelected ? const Color(0xFFFFF8E1).withOpacity(0.85) : Colors.transparent,
+            border: isSelected ? Border.all(color: const Color(0xFFE6B800), width: 1.5) : null,
+            borderRadius: BorderRadius.circular(4),
+          ),
+          child: Text(text, style: TextStyle(fontSize: fontSizes[key], fontWeight: FontWeight.bold, color: fontColors[key])),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (loading) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+
+    final int cols = (int.tryParse(colsCtrl.text.trim()) ?? 4).clamp(1, 10);
+    final int rows = (int.tryParse(rowsCtrl.text.trim()) ?? 10).clamp(1, 30);
+    const double usableW = 595.28 - 28.0 - 1.0;
+    const double usableH = 841.89 - 28.0 - 1.0;
+    final double cardW = (usableW - (4.0 * (cols - 1))) / cols;
+    final double cardH = (usableH - (4.0 * (rows - 1))) / rows;
+    final double exactAspectRatio = (cardW / cardH).clamp(0.8, 3.2);
+
+    final activeBuiltIn = builtInTemplates[selectedBuiltinIndex];
+    final String? activeCustomPath = (selectedTemplateType == 'custom' && selectedCustomSlot >= 0) ? customTemplatePaths[selectedCustomSlot] : null;
+    final String currentTplName = activeCustomPath != null ? 'قالب خاص #${selectedCustomSlot + 1}' : activeBuiltIn.name;
+
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Scaffold(
+        backgroundColor: const Color(0xFFF3F2F7),
+        appBar: AppBar(
+          title: const Text('الطباعة المتقدمة - UM', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+          centerTitle: true,
+          backgroundColor: const Color(0xFF6A4C93),
+          iconTheme: const IconThemeData(color: Colors.white),
+          elevation: 0,
+        ),
+        body: ListView(
+          padding: EdgeInsets.fromLTRB(12, 12, 12, 12 + MediaQuery.of(context).padding.bottom),
+          children: [
+            Center(
+              child: AspectRatio(
+                aspectRatio: exactAspectRatio,
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: activeBuiltIn.border, width: 1.8),
+                  ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        previewW = constraints.maxWidth;
+                        previewH = constraints.maxHeight;
+                        return Stack(children: [
+                          Positioned.fill(
+                            child: activeCustomPath != null && File(activeCustomPath).existsSync()
+                                ? Image.file(File(activeCustomPath), fit: BoxFit.cover)
+                                : (activeBuiltIn.assetPath != null
+                                    ? Image.asset(activeBuiltIn.assetPath!, fit: BoxFit.cover)
+                                    : Container(decoration: BoxDecoration(gradient: LinearGradient(colors: [activeBuiltIn.c1, activeBuiltIn.c2], begin: Alignment.topCenter, end: Alignment.bottomCenter)))),
+                          ),
+                          if (showName) _draggable('name', networkCtrl.text, nameX, nameY, (x, y) => setState(() { nameX = x; nameY = y; })),
+                          if (showUser) _draggable('user', '${prefixCtrl.text}12345678', userX, userY, (x, y) => setState(() { userX = x; userY = y; })),
+                          if (showPass && passwordMode == 'random') _draggable('pass', 'Pass: ${_randomPass(6)}', passX, passY, (x, y) => setState(() { passX = x; passY = y; })),
+                          if (showProfile) _draggable('profile', _profileField('name'), profileX, profileY, (x, y) => setState(() { profileX = x; profileY = y; })),
+                          if (showValidity) _draggable('validity', _profileField('validity'), validityX, validityY, (x, y) => setState(() { validityX = x; validityY = y; })),
+                          if (showUptime) _draggable('uptime', _profileField('uptime-limit'), uptimeX, uptimeY, (x, y) => setState(() { uptimeX = x; uptimeY = y; })),
+                          if (showTransfer) _draggable('transfer', _profileField('transfer-limit'), transferX, transferY, (x, y) => setState(() { transferX = x; transferY = y; })),
+                          if (showPrice) _draggable('price', _profileField('price'), priceX, priceY, (x, y) => setState(() { priceX = x; priceY = y; })),
+                          if (showNote) _draggable('note', noteCtrl.text.isEmpty ? 'ملاحظة' : noteCtrl.text, noteX, noteY, (x, y) => setState(() { noteX = x; noteY = y; })),
+                        ]);
+                      },
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 6),
+            const Center(child: Text('اضغط أي كلمة وحركها لتعديل مكانها', style: TextStyle(color: Colors.black54, fontSize: 12, fontWeight: FontWeight.w600))),
+            const SizedBox(height: 10),
+            ElevatedButton.icon(
+              onPressed: _openTemplateStore,
+              icon: const Icon(Icons.storefront),
+              label: Text('متجر القوالب (الحالي: $currentTplName)', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+              style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF7B5EA7), foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 13), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
+            ),
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(color: const Color(0xFFFFF8E1), borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0xFFE6B800), width: 1.2)),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                  Text('المختار: ${_elementTitle(selectedElement)}', style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.black87)),
+                  Row(children: [
+                    IconButton(icon: const Icon(Icons.remove_circle_outline, color: Colors.black87), constraints: const BoxConstraints(), padding: EdgeInsets.zero, onPressed: () => setState(() { fontSizes[selectedElement] = (fontSizes[selectedElement]! - 1).clamp(7.0, 32.0); })),
+                    Padding(padding: const EdgeInsets.symmetric(horizontal: 8), child: Text('${fontSizes[selectedElement]!.toInt()}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15))),
+                    IconButton(icon: const Icon(Icons.add_circle_outline, color: Colors.black87), constraints: const BoxConstraints(), padding: EdgeInsets.zero, onPressed: () => setState(() { fontSizes[selectedElement] = (fontSizes[selectedElement]! + 1).clamp(7.0, 32.0); })),
+                  ]),
+                ]),
+                const SizedBox(height: 6),
+                Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
+                  _colorDot(Colors.black), _colorDot(Colors.blue.shade800), _colorDot(Colors.red.shade800),
+                  _colorDot(Colors.green.shade900), _colorDot(const Color(0xFF6A4C93)), _colorDot(Colors.deepOrange), _colorDot(Colors.black54),
+                ]),
+              ]),
+            ),
+            const SizedBox(height: 14),
+            _visatikRow(label: 'باقة UM', child: DropdownButtonHideUnderline(child: DropdownButton<String>(
+              value: profileName.isEmpty ? null : profileName, isExpanded: true,
+              items: profiles.map((p) => DropdownMenuItem(value: p['name'], child: Center(child: Text(p['name'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold))))).toList(),
+              onChanged: (v) => setState(() => profileName = v ?? ''),
+            ))),
+            _visatikRow(label: 'طول المستخدم', child: TextField(controller: codeLenCtrl, textAlign: TextAlign.center, keyboardType: TextInputType.number, decoration: const InputDecoration(border: InputBorder.none, isDense: true), style: const TextStyle(fontWeight: FontWeight.bold))),
+            _visatikRow(label: 'نمط الكود', child: DropdownButtonHideUnderline(child: DropdownButton<String>(
+              value: codeMode, isExpanded: true,
+              items: const [
+                DropdownMenuItem(value: 'numbers', child: Center(child: Text('أرقام فقط', style: TextStyle(fontWeight: FontWeight.bold)))),
+                DropdownMenuItem(value: 'letters', child: Center(child: Text('حروف فقط', style: TextStyle(fontWeight: FontWeight.bold)))),
+                DropdownMenuItem(value: 'alphanumeric', child: Center(child: Text('أرقام + حروف', style: TextStyle(fontWeight: FontWeight.bold)))),
+              ],
+              onChanged: (v) => setState(() => codeMode = v ?? 'numbers'),
+            ))),
+            _visatikRow(label: 'نمط كلمة السر', child: DropdownButtonHideUnderline(child: DropdownButton<String>(
+              value: passwordMode, isExpanded: true,
+              items: const [
+                DropdownMenuItem(value: 'same', child: Center(child: Text('نفس المستخدم', style: TextStyle(fontWeight: FontWeight.bold)))),
+                DropdownMenuItem(value: 'random', child: Center(child: Text('عشوائية', style: TextStyle(fontWeight: FontWeight.bold)))),
+                DropdownMenuItem(value: 'empty', child: Center(child: Text('بدون كلمة سر', style: TextStyle(fontWeight: FontWeight.bold)))),
+              ],
+              onChanged: (v) => setState(() => passwordMode = v ?? 'same'),
+            ))),
+            if (passwordMode == 'random') _visatikRow(label: 'طول كلمة السر', child: TextField(controller: passLenCtrl, textAlign: TextAlign.center, keyboardType: TextInputType.number, decoration: const InputDecoration(border: InputBorder.none, isDense: true), style: const TextStyle(fontWeight: FontWeight.bold))),
+            _visatikRow(label: 'عدد الكروت', child: TextField(controller: countCtrl, textAlign: TextAlign.center, keyboardType: TextInputType.number, decoration: const InputDecoration(border: InputBorder.none, isDense: true), style: const TextStyle(fontWeight: FontWeight.bold))),
+            _visatikRow(label: 'بادئة الكرت', child: TextField(controller: prefixCtrl, textAlign: TextAlign.center, decoration: const InputDecoration(hintText: 'لا يوجد', border: InputBorder.none, isDense: true), style: const TextStyle(fontWeight: FontWeight.bold))),
+            _visatikRow(label: 'ملاحظة (تلقائي)', child: TextField(controller: noteCtrl, textAlign: TextAlign.center, onChanged: (_) => setState(() {}), decoration: const InputDecoration(border: InputBorder.none, isDense: true), style: const TextStyle(fontWeight: FontWeight.bold))),
+            const Padding(padding: EdgeInsets.symmetric(vertical: 6), child: Text('بيانات الصفحة:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xFF6A4C93)))),
+            Row(children: [
+              Expanded(child: _visatikRow(label: 'أعمدة', child: TextField(controller: colsCtrl, textAlign: TextAlign.center, keyboardType: TextInputType.number, onChanged: (_) => setState(() {}), decoration: const InputDecoration(border: InputBorder.none, isDense: true), style: const TextStyle(fontWeight: FontWeight.bold)))),
+              const SizedBox(width: 8),
+              Expanded(child: _visatikRow(label: 'صفوف', child: TextField(controller: rowsCtrl, textAlign: TextAlign.center, keyboardType: TextInputType.number, onChanged: (_) => setState(() {}), decoration: const InputDecoration(border: InputBorder.none, isDense: true), style: const TextStyle(fontWeight: FontWeight.bold)))),
+            ]),
+            const Padding(padding: EdgeInsets.symmetric(vertical: 6), child: Text('عناصر الكرت الظاهرة:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xFF6A4C93)))),
+            _toggleRow(label: 'اسم الشبكة', value: showName, onChanged: (v) => setState(() => showName = v), child: TextField(controller: networkCtrl, textAlign: TextAlign.center, onChanged: (_) => setState(() {}), decoration: const InputDecoration(border: InputBorder.none, isDense: true), style: const TextStyle(fontWeight: FontWeight.bold))),
+            _toggleRow(label: 'اسم المستخدم', value: showUser, onChanged: (v) => setState(() => showUser = v), child: const Center(child: Text('تلقائي', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.black54)))),
+            _toggleRow(label: 'كلمة السر', value: showPass, onChanged: (v) => setState(() => showPass = v), child: Center(child: Text(passwordMode == 'random' ? 'Pass: *****' : '—', style: TextStyle(fontWeight: FontWeight.bold, color: passwordMode == 'random' ? Colors.black87 : Colors.black38)))),
+            _toggleRow(label: 'اسم الباقة', value: showProfile, onChanged: (v) => setState(() => showProfile = v), child: Center(child: Text(profileName.isEmpty ? '—' : profileName, style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.black54)))),
+            _toggleRow(label: 'الصلاحية', value: showValidity, onChanged: (v) => setState(() => showValidity = v), child: Center(child: Text(_profileField('validity'), style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.black54)))),
+            _toggleRow(label: 'الزمن', value: showUptime, onChanged: (v) => setState(() => showUptime = v), child: Center(child: Text(_profileField('uptime-limit'), style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.black54)))),
+            _toggleRow(label: 'الحجم', value: showTransfer, onChanged: (v) => setState(() => showTransfer = v), child: Center(child: Text(_profileField('transfer-limit'), style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.black54)))),
+            _toggleRow(label: 'السعر', value: showPrice, onChanged: (v) => setState(() => showPrice = v), child: Center(child: Text(_profileField('price'), style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.black54)))),
+            _toggleRow(label: 'ملاحظة', value: showNote, onChanged: (v) => setState(() => showNote = v), child: const Center(child: Text('يظهر في القالب', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.black54)))),
+            const SizedBox(height: 16),
+            if (generating) ...[
+              LinearProgressIndicator(value: total > 0 ? completed / total : null),
+              const SizedBox(height: 10),
+              Center(child: Text(status, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14))),
+            ] else ...[
+              ElevatedButton.icon(
+                onPressed: _createAndPrint,
+                icon: const Icon(Icons.print),
+                label: const Text('إنشاء الكروت', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+                style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF2E9E5B), foregroundColor: Colors.white, minimumSize: const Size(double.infinity, 54), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+              ),
+              if (status.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 12), child: Center(child: Text(status, style: const TextStyle(color: Colors.orange, fontWeight: FontWeight.bold)))),
+            ],
+            const SizedBox(height: 20),
+          ],
+        ),
+      ),
+    );
   }
 }
           
