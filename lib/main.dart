@@ -548,41 +548,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                   Navigator.push(context, MaterialPageRoute(builder: (_) => const PermissionsScreen()));
                                 }),
                               ] else ...[
-  Container(
-    padding: const EdgeInsets.all(24),
-    decoration: BoxDecoration(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(14),
-      border: Border.all(color: Colors.grey.shade300),
-      boxShadow: [BoxShadow(color: Colors.black12, blurRadius: 4)],
-    ),
-    child: Column(
-      children: [
-        const Icon(Icons.manage_accounts, size: 64, color: Color(0xFF6A4C93)),
-        const SizedBox(height: 12),
-        const Text('يوزر مانيجر', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.black87)),
-        const SizedBox(height: 4),
-        const Text('إدارة مستخدمي وباقات RADIUS', style: TextStyle(fontSize: 13, color: Colors.black54)),
-        const SizedBox(height: 20),
-        SizedBox(
-          width: double.infinity,
-          height: 52,
-          child: ElevatedButton.icon(
-            onPressed: () {
-              Navigator.push(context, MaterialPageRoute(builder: (_) => const UserManagerScreen()));
-            },
-            icon: const Icon(Icons.open_in_new),
-            label: const Text('فتح يوزر مانيجر', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF6A4C93),
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-            ),
-          ),
-        ),
-      ],
-    ),
-  ),
+    _menuItem('👥 الباقات والمشتركين', 'إدارة باقات ومشتركي RADIUS', onTap: () {
+    Navigator.push(context, MaterialPageRoute(builder: (_) => const UserManagerScreen()));
+  }),
+  _menuItem('🎫 إضافة كارت واحد', 'اسم الشبكة والبروفايل بس، الباقي أوتوماتيك', onTap: () {
+    Navigator.push(context, MaterialPageRoute(builder: (_) => const UmAddOneCardScreen()));
+  }),
+  _menuItem('✨ الطباعة المتقدمة', 'طباعة احترافية بقوالب', isSpecial: true, onTap: () {
+    Navigator.push(context, MaterialPageRoute(builder: (_) => const UmAdvancedPrintScreen()));
+  }),
+  _menuItem('🧹 مسح جلسات اليوزر مانيجر', 'مسح الجلسات المنتهية بس', onTap: () {
+    _clearExpiredWithProgress(context);
+  }),
 ],
                               const SizedBox(height: 20),
                               SizedBox(
