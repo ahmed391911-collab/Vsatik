@@ -5879,6 +5879,7 @@ class _UserManagerScreenState extends State<UserManagerScreen> with SingleTicker
   @override void initState() {
     super.initState();
     _tabController = TabController(length: 2, vsync: this);
+    _tabController.addListener(() { if (mounted) setState(() {}); });
     _loadSequential();
   }
   @override void dispose() { _tabController.dispose(); super.dispose(); }
@@ -5905,8 +5906,87 @@ class _UserManagerScreenState extends State<UserManagerScreen> with SingleTicker
       : umProfiles.where((p) => (p['name'] ?? '').toLowerCase().contains(search.toLowerCase())).toList();
 
   List<Map<String, String>> get filteredUsers => search.isEmpty ? umUsers
-      : umUsers.where((u) => '${u['username'] ?? u['name'] ?? ''} ${u['profile'] ?? ''} ${u['comment'] ?? ''}'
+      : umUsers.where((u) => '${u['username'] ?? u['name'] ?? ''} ${u['comment'] ?? ''}'
           .toLowerCase().contains(search.toLowerCase())).toList();
+
+  void _msg(String t) {
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t)));
+  }
+
+  Future<bool> _confirm(String title, String body) async {
+    return await showDialog<bool>(
+      context: context,
+      builder: (_) => Directionality(textDirection: TextDirection.rtl, child: AlertDialog(
+        title: Text(title), content: Text(body),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),
+          ElevatedButton(onPressed: () => Navigator.pop(context, true),
+              style: ElevatedButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white),
+              child: const Text('أيوا')),
+        ],
+      )),
+    ) ?? false;
+  }
+
+  Future<void> _profileDialog([Map<String, String>? p]) async {
+    final name = TextEditingController(text: p?['name'] ?? '');
+    final validity = TextEditingController(text: p?['validity'] ?? '');
+    final price = TextEditingController(text: p?['price'] ?? '');
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => Directionality(textDirection: TextDirection.rtl, child: AlertDialog(
+        title: Text(p == null ? 'إضافة باقة' : 'تعديل باقة'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(controller: name, enabled: p == null,
+              decoration: const InputDecoration(labelText: 'اسم الباقة')),
+          TextField(controller: validity,
+              decoration: const InputDecoration(labelText: 'الصلاحية مثال 1d أو 7d أو 30d')),
+          TextField(controller: price, keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'السعر')),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),
+          ElevatedButton(onPressed: () => Navigator.pop(context, true), child: const Text('حفظ')),
+        ],
+      )),
+    );
+    if (ok != true) return;
+    try {
+      if (p == null) {
+        await MtApi.instance.addUMProfile(name.text.trim(), validity.text.trim(), price.text.trim());
+        _msg('اتضافت الباقة');
+      } else {
+        await MtApi.instance.setUMProfile(p['.id'] ?? '', validity.text.trim(), price.text.trim());
+        _msg('اتعدلت الباقة');
+      }
+      await _loadProfiles();
+    } catch (e) { _msg('فشل: $e'); }
+  }
+
+  Future<void> _userDialog(Map<String, String> u) async {
+    final pass = TextEditingController(text: u['password'] ?? '');
+    final comment = TextEditingController(text: u['comment'] ?? '');
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => Directionality(textDirection: TextDirection.rtl, child: AlertDialog(
+        title: Text('تعديل ${u['username'] ?? u['name'] ?? ''}'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(controller: pass, decoration: const InputDecoration(labelText: 'كلمة السر')),
+          TextField(controller: comment, decoration: const InputDecoration(labelText: 'ملاحظات')),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),
+          ElevatedButton(onPressed: () => Navigator.pop(context, true), child: const Text('حفظ')),
+        ],
+      )),
+    );
+    if (ok != true) return;
+    try {
+      await MtApi.instance.setUMUser(u['.id'] ?? '', pass.text.trim(), comment.text.trim());
+      _msg('اتعدل المشترك');
+      await _loadUsers();
+    } catch (e) { _msg('فشل: $e'); }
+  }
 
   @override Widget build(BuildContext context) {
     return Directionality(
@@ -5941,6 +6021,13 @@ class _UserManagerScreenState extends State<UserManagerScreen> with SingleTicker
             ]),
           ),
         ),
+        floatingActionButton: _tabController.index == 0
+            ? FloatingActionButton(
+                onPressed: () => _profileDialog(),
+                backgroundColor: const Color(0xFF6A4C93),
+                child: const Icon(Icons.add, color: Colors.white),
+              )
+            : null,
         body: TabBarView(controller: _tabController, children: [_profilesTab(), _usersTab()]),
       ),
     );
@@ -5950,13 +6037,40 @@ class _UserManagerScreenState extends State<UserManagerScreen> with SingleTicker
     if (loadingProfiles) return const Center(child: CircularProgressIndicator());
     if (errorProfiles.isNotEmpty) return Center(child: Text('فشل الباقات: $errorProfiles'));
     final list = filteredProfiles;
-    if (list.isEmpty) return const Center(child: Text('لا توجد باقات'));
+    if (list.isEmpty) return const Center(child: Text('لا توجد باقات، دوس + للإضافة'));
     return RefreshIndicator(onRefresh: _loadProfiles, child: ListView.builder(
       padding: const EdgeInsets.all(8), itemCount: list.length,
-      itemBuilder: (_, i) { final p = list[i]; return _card(Icons.card_membership, p['name'] ?? 'بدون اسم', [
-        _row('السرعة', p['rate-limit'] ?? '—'), _row('الصلاحية', p['validity'] ?? '—'),
-        _row('السعر', p['price'] ?? '—'), _row('المشاركون', p['shared-users'] ?? '—'),
-      ]); },
+      itemBuilder: (_, i) {
+        final p = list[i];
+        return Card(color: Colors.white, margin: const EdgeInsets.only(bottom: 8),
+          child: Padding(padding: const EdgeInsets.all(12), child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                const Icon(Icons.card_membership, color: Color(0xFF6A4C93), size: 22),
+                const SizedBox(width: 8),
+                Expanded(child: Text(p['name'] ?? 'بدون اسم',
+                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold))),
+                PopupMenuButton<String>(
+                  onSelected: (v) async {
+                    if (v == 'edit') await _profileDialog(p);
+                    if (v == 'delete' && await _confirm('حذف باقة', 'تحذف ${p['name']}؟')) {
+                      try {
+                        await MtApi.instance.removeUMProfile(p['.id'] ?? '');
+                        _msg('اتحذفت الباقة'); await _loadProfiles();
+                      } catch (e) { _msg('فشل الحذف: $e'); }
+                    }
+                  },
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(value: 'edit', child: Text('✏️ تعديل')),
+                    PopupMenuItem(value: 'delete', child: Text('🗑️ حذف')),
+                  ],
+                ),
+              ]),
+              const Divider(height: 16),
+              _row('الصلاحية', p['validity'] ?? '—'),
+              _row('السعر', p['price'] ?? '—'),
+            ])));
+      },
     ));
   }
 
@@ -5968,14 +6082,48 @@ class _UserManagerScreenState extends State<UserManagerScreen> with SingleTicker
     if (list.isEmpty) return const Center(child: Text('لا يوجد مشتركين'));
     return RefreshIndicator(onRefresh: _loadUsers, child: ListView.builder(
       padding: const EdgeInsets.all(8), itemCount: list.length,
-      itemBuilder: (_, i) { final u = list[i]; return _card(Icons.person, u['username'] ?? u['name'] ?? 'بدون اسم', [
-        _row('كلمة السر', u['password'] ?? '—'), _row('الباقة', u['profile'] ?? '—'),
-        if ((u['comment'] ?? '').isNotEmpty) _row('ملاحظات', u['comment']!),
-      ]); },
+      itemBuilder: (_, i) {
+        final u = list[i];
+        final disabled = (u['disabled'] ?? 'no') == 'yes';
+        return Card(color: Colors.white, margin: const EdgeInsets.only(bottom: 8),
+          child: Padding(padding: const EdgeInsets.all(12), child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                Icon(Icons.person, color: disabled ? Colors.red : const Color(0xFF6A4C93), size: 22),
+                const SizedBox(width: 8),
+                Expanded(child: Text(u['username'] ?? u['name'] ?? 'بدون اسم',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold,
+                        color: disabled ? Colors.red : Colors.black))),
+                if (disabled) const Text('معطل', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
+                PopupMenuButton<String>(
+                  onSelected: (v) async {
+                    try {
+                      if (v == 'edit') await _userDialog(u);
+                      if (v == 'toggle') {
+                        await MtApi.instance.setUMUserDisabled(u['.id'] ?? '', !disabled);
+                        _msg(disabled ? 'اتفعّل' : 'اتعطّل'); await _loadUsers();
+                      }
+                      if (v == 'delete' && await _confirm('حذف مشترك', 'تحذف ${u['username'] ?? u['name']}؟')) {
+                        await MtApi.instance.removeUMUser(u['.id'] ?? '');
+                        _msg('اتحذف المشترك'); await _loadUsers();
+                      }
+                    } catch (e) { _msg('فشل: $e'); }
+                  },
+                  itemBuilder: (_) => [
+                    const PopupMenuItem(value: 'edit', child: Text('✏️ تعديل')),
+                    PopupMenuItem(value: 'toggle', child: Text(disabled ? '✅ تفعيل' : '⛔ تعطيل')),
+                    const PopupMenuItem(value: 'delete', child: Text('🗑️ حذف')),
+                  ],
+                ),
+              ]),
+              const Divider(height: 16),
+              _row('كلمة السر', u['password'] ?? '—'),
+              if ((u['comment'] ?? '').isNotEmpty) _row('ملاحظات', u['comment']!),
+            ])));
+      },
     ));
   }
 }
-
 // ---------- مشترك: كارت ومعلومة وتوليد ----------
 Widget _card(IconData icon, String title, List<Widget> rows) => Card(
   color: Colors.white, margin: const EdgeInsets.only(bottom: 8),
