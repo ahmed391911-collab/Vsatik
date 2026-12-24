@@ -846,5 +846,31 @@ Future<void> removeUMSessionsFast(List<String> ids) async {
       'numbers': ids.join(','),
     },
   );
-} 
+}
+    Future<void> addUMProfile(String name, String validity, String price) async {
+    await _sendCommand('/user-manager/profile/add', args: {
+      'name': name, 'validity': validity, 'price': price,
+    });
+  }
+  Future<void> setUMProfile(String id, String validity, String price) async {
+    await _sendCommand('/user-manager/profile/set', args: {
+      '.id': id, 'validity': validity, 'price': price,
+    });
+  }
+  Future<void> removeUMProfile(String id) async {
+    await _sendCommand('/user-manager/profile/remove', args: {'.id': id});
+  }
+  Future<void> removeUMUser(String id) async {
+    await _sendCommand('/user-manager/user/remove', args: {'.id': id});
+  }
+  Future<void> setUMUserDisabled(String id, bool disabled) async {
+    await _sendCommand('/user-manager/user/set', args: {
+      '.id': id, 'disabled': disabled ? 'yes' : 'no',
+    });
+  }
+  Future<void> setUMUser(String id, String password, String comment) async {
+    await _sendCommand('/user-manager/user/set', args: {
+      '.id': id, 'password': password, 'comment': comment,
+    });
+  }
 }
