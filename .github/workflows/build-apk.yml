@@ -39,6 +39,43 @@ jobs:
         run: |
           sed -i 's/<application/<uses-permission android:name="android.permission.INTERNET"\/>\n    <application android:usesCleartextTraffic="true"/' android/app/src/main/AndroidManifest.xml
 
+      - name: Inject Native Android ID Channel
+        run: |
+          python3 <<'PY'
+          from pathlib import Path
+
+          kt_files = list(Path('android/app/src/main/kotlin').rglob('MainActivity.kt'))
+          if kt_files:
+              kt_file = kt_files[0]
+              text = kt_file.read_text(encoding='utf-8')
+              pkg_line = [line for line in text.splitlines() if line.startswith('package ')][0]
+              new_code = f'''{pkg_line}
+
+          import android.provider.Settings
+          import io.flutter.embedding.android.FlutterActivity
+          import io.flutter.embedding.engine.FlutterEngine
+          import io.flutter.plugin.common.MethodChannel
+
+          class MainActivity: FlutterActivity() {{
+              private val CHANNEL = "com.visatik/device_info"
+
+              override fun configureFlutterEngine(flutterEngine: FlutterEngine) {{
+                  super.configureFlutterEngine(flutterEngine)
+                  MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler {{ call, result ->
+                      if (call.method == "getAndroidId") {{
+                          val androidId = Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID)
+                          result.success(androidId)
+                      }} else {{
+                          result.notImplemented()
+                      }}
+                  }}
+              }}
+          }}
+          '''
+              kt_file.write_text(new_code, encoding='utf-8')
+              print('MainActivity patched OK')
+          PY
+
       - name: Patch NDK Version & Configure Secure Signing
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
