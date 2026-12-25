@@ -5903,177 +5903,6 @@ class BatchCounterService {
 // =====================================================
 
 // ---------- 1) قائمة يوزر مانيجر ----------
-class UserManagerMenuScreen extends StatelessWidget {
-  const UserManagerMenuScreen({super.key});
-  @override
-  Widget build(BuildContext context) {
-    return Directionality(
-      textDirection: TextDirection.rtl,
-      child: Scaffold(
-        backgroundColor: const Color(0xFFF5F5F0),
-        appBar: AppBar(
-          title: const Text('يوزر مانيجر', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-          backgroundColor: const Color(0xFF6A4C93),
-          iconTheme: const IconThemeData(color: Colors.white),
-        ),
-        body: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            _menuCard(context, '👥', 'الباقات والمشتركين', 'إدارة باقات ومشتركي RADIUS',
-                () => Navigator.push(context, MaterialPageRoute(builder: (_) => const UserManagerScreen()))),
-            _menuCard(context, '🎫', 'إضافة كارت واحد', 'اسم الشبكة والبروفايل بس، الباقي أوتوماتيك',
-                () => Navigator.push(context, MaterialPageRoute(builder: (_) => const UmAddOneCardScreen()))),
-            _menuCard(context, '✨', 'الطباعة المتقدمة', 'طباعة احترافية بقوالب', 
-                () => Navigator.push(context, MaterialPageRoute(builder: (_) => const UmAdvancedPrintScreen())),
-                highlighted: true),
-            _menuCard(context, '🧹', 'مسح جلسات اليوزر مانيجر', 'مسح الجلسات المنتهية بس',
-                () => _clearExpiredWithProgress(context)),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _menuCard(BuildContext c, String icon, String title, String sub, VoidCallback onTap, {bool highlighted = false}) {
-    return Card(
-      color: Colors.white,
-      margin: const EdgeInsets.only(bottom: 12),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: highlighted ? const BorderSide(color: Color(0xFFFFC107), width: 2) : BorderSide.none,
-      ),
-      child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        trailing: const Icon(Icons.chevron_left, color: Colors.black38),
-        title: Text('$title $icon', textAlign: TextAlign.right,
-            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-        subtitle: Text(sub, textAlign: TextAlign.right),
-        onTap: onTap,
-      ),
-    );
-  }
-}
-
-// ---------- مسح سريع + شريط تقدم ----------
-Future<void> _clearExpiredWithProgress(BuildContext context) async {
-  List<String> ids = [];
-  int done = 0;
-  int failed = 0;
-  bool loading = true;
-  bool deleting = false;
-  bool finished = false;
-  String error = '';
-  bool started = false;
-
-  await showDialog(
-    context: context,
-    barrierDismissible: false,
-    builder: (ctx) => StatefulBuilder(
-      builder: (ctx, setDlg) {
-        if (!started) {
-          started = true;
-          Future.microtask(() async {
-            try {
-              ids = await MtApi.instance.getUMExpiredSessionIds();
-            } catch (e) {
-              error = '$e';
-            }
-            if (ctx.mounted) setDlg(() => loading = false);
-          });
-        }
-
-        Future<void> startDelete() async {
-          setDlg(() => deleting = true);
-          const chunk = 100;
-          for (int i = 0; i < ids.length; i += chunk) {
-            final end = (i + chunk).clamp(0, ids.length);
-            final part = ids.sublist(i, end);
-            try {
-              await MtApi.instance.removeUMSessionsFast(part);
-              done += part.length;
-            } catch (e) {
-              failed += part.length;
-              await Future.delayed(const Duration(seconds: 2));
-            }
-            if (ctx.mounted) setDlg(() {});
-          }
-          if (ctx.mounted) {
-            setDlg(() {
-              deleting = false;
-              finished = true;
-            });
-          }
-        }
-
-        return Directionality(
-          textDirection: TextDirection.rtl,
-          child: AlertDialog(
-            title: const Text('مسح جلسات اليوزر مانيجر'),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (loading) ...[
-                  const CircularProgressIndicator(),
-                  const SizedBox(height: 16),
-                  const Text('جاري حساب الجلسات المنتهية...'),
-                ] else if (error.isNotEmpty)
-                  Text('فشل: $error', style: const TextStyle(color: Colors.red))
-                else if (finished) ...[
-                  const Icon(Icons.check_circle, color: Colors.green, size: 48),
-                  const SizedBox(height: 12),
-                  Text('خلص، اتمسحت $done جلسة',
-                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-                  if (failed > 0)
-                    Text('فشلت $failed، حاول تاني',
-                        style: const TextStyle(color: Colors.red)),
-                ] else if (deleting) ...[
-                  LinearProgressIndicator(
-                    value: ids.isEmpty ? null : done / ids.length,
-                  ),
-                  const SizedBox(height: 16),
-                  Text('$done من ${ids.length}',
-                      style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-                  const SizedBox(height: 8),
-                  const Text('جاري المسح، ما تقفل التطبيق...'),
-                  if (failed > 0)
-                    Text('فشلت $failed', style: const TextStyle(color: Colors.red)),
-                ] else ...[
-                  Text('${ids.length}',
-                      style: const TextStyle(fontSize: 36, fontWeight: FontWeight.bold)),
-                  const SizedBox(height: 8),
-                  const Text('جلسة منتهية'),
-                  const SizedBox(height: 8),
-                  const Text('الجلسات الشغالة ما بتتمسح',
-                      style: TextStyle(color: Colors.black54)),
-                ],
-              ],
-            ),
-            actions: [
-              if (!loading && !deleting && !finished && error.isEmpty) ...[
-                TextButton(
-                  onPressed: () => Navigator.pop(ctx),
-                  child: const Text('إلغاء'),
-                ),
-                ElevatedButton(
-                  onPressed: ids.isEmpty ? null : startDelete,
-                  style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.red, foregroundColor: Colors.white),
-                  child: const Text('مسح الجلسات'),
-                ),
-              ],
-              if (finished || error.isNotEmpty)
-                TextButton(
-                  onPressed: () => Navigator.pop(ctx),
-                  child: const Text('أوكي'),
-                ),
-            ],
-          ),
-        );
-      },
-    ),
-  );
-}
-// ---------- 2) الباقات والمشتركين ----------
 class UserManagerScreen extends StatefulWidget {
   const UserManagerScreen({super.key});
   @override State<UserManagerScreen> createState() => _UserManagerScreenState();
@@ -6085,6 +5914,11 @@ class _UserManagerScreenState extends State<UserManagerScreen> with SingleTicker
   bool loadingProfiles = true, loadingUsers = true;
   String errorProfiles = '', errorUsers = '', search = '';
 
+  // ===== حالة التحديد والإجراءات الجماعية =====
+  Set<String> selectedUserIds = {};
+  bool isProcessing = false;
+  String processMessage = '';
+
   @override void initState() {
     super.initState();
     _tabController = TabController(length: 2, vsync: this);
@@ -6093,7 +5927,11 @@ class _UserManagerScreenState extends State<UserManagerScreen> with SingleTicker
   }
   @override void dispose() { _tabController.dispose(); super.dispose(); }
 
-  Future<void> _loadSequential() async { await _loadProfiles(); await _loadUsers(); }
+  Future<void> _loadSequential() async {
+    selectedUserIds.clear();
+    await _loadProfiles();
+    await _loadUsers();
+  }
 
   Future<void> _loadProfiles() async {
     setState(() { loadingProfiles = true; errorProfiles = ''; });
@@ -6137,6 +5975,79 @@ class _UserManagerScreenState extends State<UserManagerScreen> with SingleTicker
     ) ?? false;
   }
 
+  // ===== التحديد الجماعي =====
+  void _toggleUserSelection(String? id) {
+    if (id == null || id.isEmpty) return;
+    setState(() {
+      if (selectedUserIds.contains(id)) selectedUserIds.remove(id);
+      else selectedUserIds.add(id);
+    });
+  }
+
+  bool _isAllVisibleSelected() {
+    final list = filteredUsers;
+    if (list.isEmpty) return false;
+    final ids = list.map((u) => u['.id'] ?? '').where((e) => e.isNotEmpty).toSet();
+    return ids.isNotEmpty && selectedUserIds.containsAll(ids);
+  }
+
+  void _toggleSelectAll() {
+    final list = filteredUsers;
+    final ids = list.map((u) => u['.id'] ?? '').where((e) => e.isNotEmpty).toSet();
+    setState(() {
+      if (_isAllVisibleSelected()) {
+        selectedUserIds.removeAll(ids);
+      } else {
+        selectedUserIds.addAll(ids);
+      }
+    });
+  }
+
+  // ===== تنفيذ الإجراء الجماعي =====
+  Future<void> _executeBulkAction(String action, List<String> ids) async {
+    if (ids.isEmpty) return;
+    if (action == 'delete') {
+      if (!await _confirm('حذف متعدد', 'تحذف ${ids.length} مستخدم من يوزر مانيجر؟')) return;
+    }
+    setState(() {
+      isProcessing = true;
+      processMessage = 'جاري تنفيذ العملية...';
+    });
+
+    int completed = 0;
+    int failed = 0;
+    final total = ids.length;
+
+    for (final id in ids) {
+      try {
+        if (action == 'delete') {
+          await MtApi.instance.removeUMUser(id);
+        } else if (action == 'disable') {
+          await MtApi.instance.setUMUserDisabled(id, true);
+        } else if (action == 'enable') {
+          await MtApi.instance.setUMUserDisabled(id, false);
+        }
+        completed++;
+      } catch (_) {
+        failed++;
+      }
+      if (mounted && (completed + failed) % 5 == 0) {
+        setState(() => processMessage = 'تمت $completed من $total...');
+      }
+      await Future.delayed(const Duration(milliseconds: 50));
+    }
+
+    if (mounted) {
+      setState(() {
+        isProcessing = false;
+        selectedUserIds.clear();
+      });
+      _msg('النتيجة: تم $completed، فشل $failed');
+      await _loadUsers();
+    }
+  }
+
+  // ===== حوارات الباقة والمستخدم (كما هي) =====
   Future<void> _profileDialog([Map<String, String>? p]) async {
     final name = TextEditingController(text: p?['name'] ?? '');
     final validity = TextEditingController(text: p?['validity'] ?? '');
@@ -6206,7 +6117,7 @@ class _UserManagerScreenState extends State<UserManagerScreen> with SingleTicker
           title: const Text('الباقات والمشتركين', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
           backgroundColor: const Color(0xFF6A4C93),
           iconTheme: const IconThemeData(color: Colors.white),
-          actions: [IconButton(icon: const Icon(Icons.refresh, color: Colors.white), onPressed: _loadSequential)],
+          actions: [IconButton(icon: const Icon(Icons.refresh, color: Colors.white), onPressed: isProcessing ? null : _loadSequential)],
           bottom: PreferredSize(
             preferredSize: const Size.fromHeight(110),
             child: Column(children: [
@@ -6230,14 +6141,50 @@ class _UserManagerScreenState extends State<UserManagerScreen> with SingleTicker
             ]),
           ),
         ),
-        floatingActionButton: _tabController.index == 0
+        floatingActionButton: _tabController.index == 0 && !isProcessing
             ? FloatingActionButton(
                 onPressed: () => _profileDialog(),
                 backgroundColor: const Color(0xFF6A4C93),
                 child: const Icon(Icons.add, color: Colors.white),
               )
             : null,
-        body: TabBarView(controller: _tabController, children: [_profilesTab(), _usersTab()]),
+        bottomNavigationBar: _tabController.index == 1 && selectedUserIds.isNotEmpty && !isProcessing
+            ? BottomAppBar(
+                color: Colors.white,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceAround,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      child: Text('تم تحديد ${selectedUserIds.length}',
+                          style: const TextStyle(color: Colors.black87, fontWeight: FontWeight.bold)),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.delete, color: Colors.red),
+                      tooltip: 'حذف المحدد',
+                      onPressed: () => _executeBulkAction('delete', selectedUserIds.toList()),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.block, color: Colors.orange),
+                      tooltip: 'تعطيل المحدد',
+                      onPressed: () => _executeBulkAction('disable', selectedUserIds.toList()),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.check_circle, color: Colors.green),
+                      tooltip: 'تفعيل المحدد',
+                      onPressed: () => _executeBulkAction('enable', selectedUserIds.toList()),
+                    ),
+                  ],
+                ),
+              )
+            : null,
+        body: isProcessing
+            ? Center(child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                const CircularProgressIndicator(),
+                const SizedBox(height: 20),
+                Text(processMessage, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+              ]))
+            : TabBarView(controller: _tabController, children: [_profilesTab(), _usersTab()]),
       ),
     );
   }
@@ -6289,130 +6236,90 @@ class _UserManagerScreenState extends State<UserManagerScreen> with SingleTicker
     if (errorUsers.isNotEmpty) return Center(child: Text('فشل المشتركين: $errorUsers'));
     final list = filteredUsers;
     if (list.isEmpty) return const Center(child: Text('لا يوجد مشتركين'));
-    return RefreshIndicator(onRefresh: _loadUsers, child: ListView.builder(
-      padding: const EdgeInsets.all(8), itemCount: list.length,
-      itemBuilder: (_, i) {
-        final u = list[i];
-        final disabled = (u['disabled'] ?? 'no') == 'yes';
-        return Card(color: Colors.white, margin: const EdgeInsets.only(bottom: 8),
-          child: Padding(padding: const EdgeInsets.all(12), child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(children: [
-                Icon(Icons.person, color: disabled ? Colors.red : const Color(0xFF6A4C93), size: 22),
-                const SizedBox(width: 8),
-                Expanded(child: Text(u['username'] ?? u['name'] ?? 'بدون اسم',
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold,
-                        color: disabled ? Colors.red : Colors.black))),
-                if (disabled) const Text('معطل', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
-                PopupMenuButton<String>(
-                  onSelected: (v) async {
-                    try {
-                      if (v == 'edit') await _userDialog(u);
-                      if (v == 'toggle') {
-                        await MtApi.instance.setUMUserDisabled(u['.id'] ?? '', !disabled);
-                        _msg(disabled ? 'اتفعّل' : 'اتعطّل'); await _loadUsers();
-                      }
-                      if (v == 'delete' && await _confirm('حذف مشترك', 'تحذف ${u['username'] ?? u['name']}؟')) {
-                        await MtApi.instance.removeUMUser(u['.id'] ?? '');
-                        _msg('اتحذف المشترك'); await _loadUsers();
-                      }
-                    } catch (e) { _msg('فشل: $e'); }
-                  },
-                  itemBuilder: (_) => [
-                    const PopupMenuItem(value: 'edit', child: Text('✏️ تعديل')),
-                    PopupMenuItem(value: 'toggle', child: Text(disabled ? '✅ تفعيل' : '⛔ تعطيل')),
-                    const PopupMenuItem(value: 'delete', child: Text('🗑️ حذف')),
-                  ],
-                ),
-              ]),
-              const Divider(height: 16),
-              _row('كلمة السر', u['password'] ?? '—'),
-              if ((u['comment'] ?? '').isNotEmpty) _row('ملاحظات', u['comment']!),
-            ])));
-      },
-    ));
-  }
-}
-// ---------- مشترك: كارت ومعلومة وتوليد ----------
-Widget _card(IconData icon, String title, List<Widget> rows) => Card(
-  color: Colors.white, margin: const EdgeInsets.only(bottom: 8),
-  child: Padding(padding: const EdgeInsets.all(12), child: Column(
-    crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Row(children: [Icon(icon, color: const Color(0xFF6A4C93), size: 22), const SizedBox(width: 8),
-        Expanded(child: Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)))]),
-      const Divider(height: 16), ...rows,
-    ])),
-);
 
-Widget _row(String label, String value) => Padding(
-  padding: const EdgeInsets.symmetric(vertical: 2),
-  child: Row(children: [
-    SizedBox(width: 80, child: Text(label, style: const TextStyle(fontSize: 12, color: Colors.black54, fontWeight: FontWeight.w600))),
-    Expanded(child: Text(value, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold))),
-  ]),
-);
-
-String _randomCode(int len) {
-  const chars = 'abcdefghjkmnpqrstuvwxyz23456789';
-  final r = DateTime.now().microsecondsSinceEpoch;
-  return List.generate(len, (i) => chars[(r >> (i * 3)) % chars.length]).join();
-}
-
-// ---------- 3) إضافة كارت واحد ----------
-class UmAddOneCardScreen extends StatefulWidget {
-  const UmAddOneCardScreen({super.key});
-  @override State<UmAddOneCardScreen> createState() => _UmAddOneCardScreenState();
-}
-class _UmAddOneCardScreenState extends State<UmAddOneCardScreen> {
-  final _network = TextEditingController();
-  List<Map<String, String>> profiles = [];
-  Map<String, String>? selected;
-  String user = '', pass = '';
-  bool loading = true;
-
-  @override void initState() { super.initState(); _load(); }
-  Future<void> _load() async {
-    try { profiles = await MtApi.instance.getUMProfiles(); } catch (_) {}
-    if (mounted) setState(() => loading = false);
-  }
-  void _generate() => setState(() { user = _randomCode(8); pass = _randomCode(8); });
-
-  @override Widget build(BuildContext context) {
-    return Directionality(textDirection: TextDirection.rtl, child: Scaffold(
-      appBar: AppBar(title: const Text('إضافة كارت واحد', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-          backgroundColor: const Color(0xFF6A4C93), iconTheme: const IconThemeData(color: Colors.white)),
-      body: loading ? const Center(child: CircularProgressIndicator()) : ListView(padding: const EdgeInsets.all(16), children: [
-        TextField(controller: _network, onChanged: (_) => setState(() {}),
-            decoration: const InputDecoration(labelText: 'اسم الشبكة', border: OutlineInputBorder(), prefixIcon: Icon(Icons.wifi))),
-        const SizedBox(height: 12),
-        DropdownButtonFormField<Map<String, String>>(
-          value: selected,
-          decoration: const InputDecoration(labelText: 'البروفايل / الباقة', border: OutlineInputBorder(), prefixIcon: Icon(Icons.card_membership)),
-          items: profiles.map((p) => DropdownMenuItem(value: p, child: Text(p['name'] ?? ''))).toList(),
-          onChanged: (v) { setState(() => selected = v); _generate(); },
+    return Column(children: [
+      // ===== تحديد الكل =====
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8.0),
+        child: CheckboxListTile(
+          title: const Text('تحديد الكل (الظاهر فقط)', style: TextStyle(color: Colors.black87)),
+          value: _isAllVisibleSelected(),
+          onChanged: (_) => _toggleSelectAll(),
+          controlAffinity: ListTileControlAffinity.leading,
+          dense: true,
         ),
-        const SizedBox(height: 16),
-        if (selected != null) ...[
-          _card(Icons.wifi, _network.text.isEmpty ? 'اسم الشبكة' : _network.text, [
-            _row('الباقة', selected!['name'] ?? '—'), _row('المستخدم', user), _row('كلمة السر', pass),
-            _row('السعر', selected!['price'] ?? '—'), _row('الصلاحية', selected!['validity'] ?? '—'),
-            _row('السرعة', selected!['rate-limit'] ?? '—'),
-          ]),
-          Row(children: [
-            Expanded(child: OutlinedButton.icon(onPressed: _generate, icon: const Icon(Icons.refresh), label: const Text('كارت جديد'))),
-            const SizedBox(width: 8),
-            Expanded(child: ElevatedButton.icon(
-              onPressed: () { /* TODO: اربط قالب PDF عندك هنا */ },
-              icon: const Icon(Icons.print), label: const Text('طباعة'),
-              style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF6A4C93), foregroundColor: Colors.white),
-            )),
-          ]),
-        ] else const Text('اختار الباقة أول، الكارت بيجهز براهو', textAlign: TextAlign.center),
-      ]),
-    ));
+      ),
+      Expanded(
+        child: RefreshIndicator(
+          onRefresh: _loadUsers,
+          child: ListView.builder(
+            padding: const EdgeInsets.all(8), itemCount: list.length,
+            itemBuilder: (_, i) {
+              final u = list[i];
+              final disabled = (u['disabled'] ?? 'no') == 'yes';
+              final id = u['.id'] ?? '';
+              final isSelected = selectedUserIds.contains(id);
+              return Card(
+                color: Colors.white,
+                margin: const EdgeInsets.only(bottom: 8),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  side: BorderSide(
+                    color: isSelected ? const Color(0xFF6A4C93) : Colors.transparent,
+                    width: 2,
+                  ),
+                ),
+                child: Padding(padding: const EdgeInsets.all(12), child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Row(children: [
+                      Checkbox(
+                        value: isSelected,
+                        onChanged: (_) => _toggleUserSelection(id),
+                      ),
+                      Icon(Icons.person, color: disabled ? Colors.red : const Color(0xFF6A4C93), size: 22),
+                      const SizedBox(width: 8),
+                      Expanded(child: Text(u['username'] ?? u['name'] ?? 'بدون اسم',
+                          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold,
+                              color: disabled ? Colors.red : Colors.black))),
+                      if (disabled)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(horizontal: 4),
+                          child: Text('معطل', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
+                        ),
+                      PopupMenuButton<String>(
+                        onSelected: (v) async {
+                          try {
+                            if (v == 'edit') await _userDialog(u);
+                            if (v == 'toggle') {
+                              await MtApi.instance.setUMUserDisabled(id, !disabled);
+                              _msg(disabled ? 'اتفعّل' : 'اتعطّل');
+                              await _loadUsers();
+                            }
+                            if (v == 'delete' && await _confirm('حذف مشترك', 'تحذف ${u['username'] ?? u['name']}؟')) {
+                              await MtApi.instance.removeUMUser(id);
+                              _msg('اتحذف المشترك');
+                              await _loadUsers();
+                            }
+                          } catch (e) { _msg('فشل: $e'); }
+                        },
+                        itemBuilder: (_) => [
+                          const PopupMenuItem(value: 'edit', child: Text('✏️ تعديل')),
+                          PopupMenuItem(value: 'toggle', child: Text(disabled ? '✅ تفعيل' : '⛔ تعطيل')),
+                          const PopupMenuItem(value: 'delete', child: Text('🗑️ حذف')),
+                        ],
+                      ),
+                    ]),
+                    const Divider(height: 16),
+                    _row('كلمة السر', u['password'] ?? '—'),
+                    if ((u['comment'] ?? '').isNotEmpty) _row('ملاحظات', u['comment']!),
+                  ])));
+            },
+          ),
+        ),
+      ),
+    ]);
   }
 }
-
 // ==========================================
 // شاشة الطباعة المتقدمة — User Manager
 // ==========================================
