@@ -2620,7 +2620,6 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
   final colsCtrl = TextEditingController(text: '4');
   final rowsCtrl = TextEditingController(text: '10');
 
-  // حقول PDF المستقلة (للـ PDF فقط — لا تؤثر على الميكروتيك)
   final pdfDurationCtrl = TextEditingController();
   final pdfSizeCtrl = TextEditingController();
   final priceCtrl = TextEditingController(text: '');
@@ -2782,12 +2781,15 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
 
   double previewW = 0, previewH = 0;
 
+  static const _stateKey = 'hotspot_advanced_state_v1';
+
   @override
   void initState() { super.initState(); _initAll(); }
 
   Future<void> _initAll() async {
     await _loadSavedTemplates();
     await _loadProfiles();
+    await _loadState();
     _syncPdfDuration();
     _syncPdfSize();
     _loadNextBatch();
@@ -2810,6 +2812,117 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
       final routerKey = MtApi.instance.lastHost ?? 'unknown';
       final next = await BatchCounterService.nextBatch(routerKey);
       if (mounted) setState(() => batchCtrl.text = next.toString());
+    } catch (_) {}
+  }
+
+  Future<void> _loadState() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_stateKey);
+      if (raw == null) return;
+      final data = jsonDecode(raw) as Map<String, dynamic>;
+      if (!mounted) return;
+      setState(() {
+        nameX = (data['nameX'] as num?)?.toDouble() ?? nameX;
+        nameY = (data['nameY'] as num?)?.toDouble() ?? nameY;
+        codeX = (data['codeX'] as num?)?.toDouble() ?? codeX;
+        codeY = (data['codeY'] as num?)?.toDouble() ?? codeY;
+        passX = (data['passX'] as num?)?.toDouble() ?? passX;
+        passY = (data['passY'] as num?)?.toDouble() ?? passY;
+        timeX = (data['timeX'] as num?)?.toDouble() ?? timeX;
+        timeY = (data['timeY'] as num?)?.toDouble() ?? timeY;
+        dataX = (data['dataX'] as num?)?.toDouble() ?? dataX;
+        dataY = (data['dataY'] as num?)?.toDouble() ?? dataY;
+        priceX = (data['priceX'] as num?)?.toDouble() ?? priceX;
+        priceY = (data['priceY'] as num?)?.toDouble() ?? priceY;
+        noteX = (data['noteX'] as num?)?.toDouble() ?? noteX;
+        noteY = (data['noteY'] as num?)?.toDouble() ?? noteY;
+        showName = (data['showName'] as bool?) ?? showName;
+        showCode = (data['showCode'] as bool?) ?? showCode;
+        showPass = (data['showPass'] as bool?) ?? showPass;
+        showTime = (data['showTime'] as bool?) ?? showTime;
+        showData = (data['showData'] as bool?) ?? showData;
+        showPrice = (data['showPrice'] as bool?) ?? showPrice;
+        showNote = (data['showNote'] as bool?) ?? showNote;
+        selectedElement = (data['selectedElement'] ?? selectedElement).toString();
+        if (data['fontSizes'] is Map) {
+          final fs = data['fontSizes'] as Map;
+          for (final e in fs.entries) {
+            final k = e.key.toString();
+            if (fontSizes.containsKey(k)) fontSizes[k] = (e.value as num).toDouble();
+          }
+        }
+        if (data['fontColors'] is Map) {
+          final fc = data['fontColors'] as Map;
+          for (final e in fc.entries) {
+            final k = e.key.toString();
+            if (fontColors.containsKey(k)) fontColors[k] = Color((e.value as num).toInt());
+          }
+        }
+        if (data['network'] != null) networkCtrl.text = data['network'].toString();
+        if (data['count'] != null) countCtrl.text = data['count'].toString();
+        if (data['codeLen'] != null) codeLenCtrl.text = data['codeLen'].toString();
+        if (data['passLen'] != null) passLenCtrl.text = data['passLen'].toString();
+        if (data['duration'] != null) durationCtrl.text = data['duration'].toString();
+        if (data['size'] != null) sizeCtrl.text = data['size'].toString();
+        if (data['prefix'] != null) prefixCtrl.text = data['prefix'].toString();
+        if (data['cols'] != null) colsCtrl.text = data['cols'].toString();
+        if (data['rows'] != null) rowsCtrl.text = data['rows'].toString();
+        if (data['pdfDuration'] != null) pdfDurationCtrl.text = data['pdfDuration'].toString();
+        if (data['pdfSize'] != null) pdfSizeCtrl.text = data['pdfSize'].toString();
+        if (data['price'] != null) priceCtrl.text = data['price'].toString();
+        if (data['note'] != null) noteCtrl.text = data['note'].toString();
+        if (data['profile'] != null) {
+          final saved = data['profile'].toString();
+          if (profiles.any((p) => p['name'] == saved)) profile = saved;
+        }
+        if (data['durationUnit'] != null) durationUnit = data['durationUnit'].toString();
+        if (data['sizeUnit'] != null) sizeUnit = data['sizeUnit'].toString();
+        if (data['passwordMode'] != null) passwordMode = data['passwordMode'].toString();
+        if (data['bindMac'] != null) bindMac = data['bindMac'] == true;
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _saveState() async {
+    final colorMap = <String, int>{};
+    fontColors.forEach((k, v) => colorMap[k] = v.value);
+    final data = <String, dynamic>{
+      'nameX': nameX, 'nameY': nameY,
+      'codeX': codeX, 'codeY': codeY,
+      'passX': passX, 'passY': passY,
+      'timeX': timeX, 'timeY': timeY,
+      'dataX': dataX, 'dataY': dataY,
+      'priceX': priceX, 'priceY': priceY,
+      'noteX': noteX, 'noteY': noteY,
+      'showName': showName, 'showCode': showCode, 'showPass': showPass,
+      'showTime': showTime, 'showData': showData,
+      'showPrice': showPrice, 'showNote': showNote,
+      'selectedElement': selectedElement,
+      'fontSizes': fontSizes,
+      'fontColors': colorMap,
+      'network': networkCtrl.text,
+      'count': countCtrl.text,
+      'codeLen': codeLenCtrl.text,
+      'passLen': passLenCtrl.text,
+      'duration': durationCtrl.text,
+      'size': sizeCtrl.text,
+      'prefix': prefixCtrl.text,
+      'cols': colsCtrl.text,
+      'rows': rowsCtrl.text,
+      'pdfDuration': pdfDurationCtrl.text,
+      'pdfSize': pdfSizeCtrl.text,
+      'price': priceCtrl.text,
+      'note': noteCtrl.text,
+      'profile': profile,
+      'durationUnit': durationUnit,
+      'sizeUnit': sizeUnit,
+      'passwordMode': passwordMode,
+      'bindMac': bindMac,
+    };
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_stateKey, jsonEncode(data));
     } catch (_) {}
   }
 
@@ -2897,6 +3010,8 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('اختر باقة هوتسبوت أولاً')));
       return;
     }
+
+    await _saveState();
 
     final count = (int.tryParse(countCtrl.text.trim()) ?? 1).clamp(1, 10000);
 
@@ -3416,6 +3531,7 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
                                   });
                                   setModalState(() {});
                                   await _saveTemplateSelection();
+                                  await _saveState();
                                 },
                                 child: Container(
                                   decoration: BoxDecoration(
@@ -3499,6 +3615,7 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
                                     });
                                     setModalState(() {});
                                     await _saveTemplateSelection();
+                                    await _saveState();
                                   }
                                 },
                                 onLongPress: () async {
@@ -3562,6 +3679,7 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
 
   @override
   void dispose() {
+    _saveState();
     networkCtrl.dispose(); countCtrl.dispose(); codeLenCtrl.dispose();
     passLenCtrl.dispose(); durationCtrl.dispose(); sizeCtrl.dispose();
     batchCtrl.dispose(); prefixCtrl.dispose(); colsCtrl.dispose(); rowsCtrl.dispose();
@@ -3720,9 +3838,12 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
                             icon: const Icon(Icons.remove_circle_outline, color: Colors.black87),
                             constraints: const BoxConstraints(),
                             padding: EdgeInsets.zero,
-                            onPressed: () => setState(() {
-                              fontSizes[selectedElement] = (fontSizes[selectedElement]! - 1).clamp(7.0, 32.0);
-                            }),
+                            onPressed: () {
+                              setState(() {
+                                fontSizes[selectedElement] = (fontSizes[selectedElement]! - 1).clamp(7.0, 32.0);
+                              });
+                              _saveState();
+                            },
                           ),
                           Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -3733,9 +3854,12 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
                             icon: const Icon(Icons.add_circle_outline, color: Colors.black87),
                             constraints: const BoxConstraints(),
                             padding: EdgeInsets.zero,
-                            onPressed: () => setState(() {
-                              fontSizes[selectedElement] = (fontSizes[selectedElement]! + 1).clamp(7.0, 32.0);
-                            }),
+                            onPressed: () {
+                              setState(() {
+                                fontSizes[selectedElement] = (fontSizes[selectedElement]! + 1).clamp(7.0, 32.0);
+                              });
+                              _saveState();
+                            },
                           ),
                         ],
                       ),
@@ -3768,7 +3892,10 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
                     value: p['name'],
                     child: Center(child: Text(p['name'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold))),
                   )).toList(),
-                  onChanged: (v) => setState(() => profile = v ?? ''),
+                  onChanged: (v) {
+                    setState(() => profile = v ?? '');
+                    _saveState();
+                  },
                 ),
               ),
             ),
@@ -3793,10 +3920,13 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
                     DropdownMenuItem(value: 'same', child: Center(child: Text('اسم المستخدم وكلمة المرور متساويات', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)))),
                     DropdownMenuItem(value: 'different', child: Center(child: Text('بباسورد مختلف', style: TextStyle(fontWeight: FontWeight.bold)))),
                   ],
-                  onChanged: (v) => setState(() {
-                    passwordMode = v ?? 'none';
-                    showPass = passwordMode == 'different';
-                  }),
+                  onChanged: (v) {
+                    setState(() {
+                      passwordMode = v ?? 'none';
+                      showPass = passwordMode == 'different';
+                    });
+                    _saveState();
+                  },
                 ),
               ),
             ),
@@ -3845,10 +3975,13 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
                           DropdownMenuItem(value: 'h', child: Center(child: Text('ساعة', style: TextStyle(fontWeight: FontWeight.bold)))),
                           DropdownMenuItem(value: 'd', child: Center(child: Text('يوم', style: TextStyle(fontWeight: FontWeight.bold)))),
                         ],
-                        onChanged: (v) => setState(() {
-                          durationUnit = v ?? 'h';
-                          _syncPdfDuration();
-                        }),
+                        onChanged: (v) {
+                          setState(() {
+                            durationUnit = v ?? 'h';
+                            _syncPdfDuration();
+                          });
+                          _saveState();
+                        },
                       ),
                     ),
                   ),
@@ -3879,10 +4012,13 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
                           DropdownMenuItem(value: 'G', child: Center(child: Text('جيجا', style: TextStyle(fontWeight: FontWeight.bold)))),
                           DropdownMenuItem(value: 'M', child: Center(child: Text('ميجا', style: TextStyle(fontWeight: FontWeight.bold)))),
                         ],
-                        onChanged: (v) => setState(() {
-                          sizeUnit = v ?? 'G';
-                          _syncPdfSize();
-                        }),
+                        onChanged: (v) {
+                          setState(() {
+                            sizeUnit = v ?? 'G';
+                            _syncPdfSize();
+                          });
+                          _saveState();
+                        },
                       ),
                     ),
                   ),
@@ -3909,7 +4045,10 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
               ),
             ),
             GestureDetector(
-              onTap: () => setState(() => bindMac = !bindMac),
+              onTap: () {
+                setState(() => bindMac = !bindMac);
+                _saveState();
+              },
               child: Container(
                 margin: const EdgeInsets.only(bottom: 10),
                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -4136,7 +4275,10 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
   Widget _colorDot(Color color) {
     final bool isSelected = fontColors[selectedElement] == color;
     return GestureDetector(
-      onTap: () => setState(() => fontColors[selectedElement] = color),
+      onTap: () {
+        setState(() => fontColors[selectedElement] = color);
+        _saveState();
+      },
       child: Container(
         width: 28, height: 28,
         decoration: BoxDecoration(
@@ -4219,7 +4361,10 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
           ),
           const SizedBox(width: 8),
           GestureDetector(
-            onTap: () => onChanged(!value),
+            onTap: () {
+              onChanged(!value);
+              _saveState();
+            },
             child: Container(
               width: 32, height: 32,
               decoration: BoxDecoration(
@@ -4247,6 +4392,7 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
           double ny = y + details.delta.dy / previewH;
           onUpdate(nx.clamp(0.0, 0.85), ny.clamp(0.0, 0.85));
         },
+        onPanEnd: (_) => _saveState(),
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
           decoration: BoxDecoration(
@@ -6369,6 +6515,7 @@ class _UmAdvancedPrintScreenState extends State<UmAdvancedPrintScreen> {
   static const _prefTplType = 'um_tpl_type';
   static const _prefBuiltinIdx = 'um_builtin_idx';
   static const _prefCustomSlot = 'um_custom_slot';
+  static const _stateKey = 'um_advanced_state_v1';
 
   @override
   void initState() { super.initState(); _initAll(); }
@@ -6376,7 +6523,112 @@ class _UmAdvancedPrintScreenState extends State<UmAdvancedPrintScreen> {
   Future<void> _initAll() async {
     await _loadSavedTemplates();
     await _loadProfiles();
+    await _loadState();
     await _loadNextBatch();
+  }
+
+  Future<void> _loadState() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_stateKey);
+      if (raw == null) return;
+      final data = jsonDecode(raw) as Map<String, dynamic>;
+      if (!mounted) return;
+      setState(() {
+        nameX = (data['nameX'] as num?)?.toDouble() ?? nameX;
+        nameY = (data['nameY'] as num?)?.toDouble() ?? nameY;
+        userX = (data['userX'] as num?)?.toDouble() ?? userX;
+        userY = (data['userY'] as num?)?.toDouble() ?? userY;
+        passX = (data['passX'] as num?)?.toDouble() ?? passX;
+        passY = (data['passY'] as num?)?.toDouble() ?? passY;
+        profileX = (data['profileX'] as num?)?.toDouble() ?? profileX;
+        profileY = (data['profileY'] as num?)?.toDouble() ?? profileY;
+        validityX = (data['validityX'] as num?)?.toDouble() ?? validityX;
+        validityY = (data['validityY'] as num?)?.toDouble() ?? validityY;
+        uptimeX = (data['uptimeX'] as num?)?.toDouble() ?? uptimeX;
+        uptimeY = (data['uptimeY'] as num?)?.toDouble() ?? uptimeY;
+        transferX = (data['transferX'] as num?)?.toDouble() ?? transferX;
+        transferY = (data['transferY'] as num?)?.toDouble() ?? transferY;
+        priceX = (data['priceX'] as num?)?.toDouble() ?? priceX;
+        priceY = (data['priceY'] as num?)?.toDouble() ?? priceY;
+        noteX = (data['noteX'] as num?)?.toDouble() ?? noteX;
+        noteY = (data['noteY'] as num?)?.toDouble() ?? noteY;
+        showName = (data['showName'] as bool?) ?? showName;
+        showUser = (data['showUser'] as bool?) ?? showUser;
+        showPass = (data['showPass'] as bool?) ?? showPass;
+        showProfile = (data['showProfile'] as bool?) ?? showProfile;
+        showValidity = (data['showValidity'] as bool?) ?? showValidity;
+        showUptime = (data['showUptime'] as bool?) ?? showUptime;
+        showTransfer = (data['showTransfer'] as bool?) ?? showTransfer;
+        showPrice = (data['showPrice'] as bool?) ?? showPrice;
+        showNote = (data['showNote'] as bool?) ?? showNote;
+        selectedElement = (data['selectedElement'] ?? selectedElement).toString();
+        if (data['fontSizes'] is Map) {
+          final fs = data['fontSizes'] as Map;
+          for (final e in fs.entries) {
+            final k = e.key.toString();
+            if (fontSizes.containsKey(k)) fontSizes[k] = (e.value as num).toDouble();
+          }
+        }
+        if (data['fontColors'] is Map) {
+          final fc = data['fontColors'] as Map;
+          for (final e in fc.entries) {
+            final k = e.key.toString();
+            if (fontColors.containsKey(k)) fontColors[k] = Color((e.value as num).toInt());
+          }
+        }
+        if (data['network'] != null) networkCtrl.text = data['network'].toString();
+        if (data['count'] != null) countCtrl.text = data['count'].toString();
+        if (data['codeLen'] != null) codeLenCtrl.text = data['codeLen'].toString();
+        if (data['passLen'] != null) passLenCtrl.text = data['passLen'].toString();
+        if (data['prefix'] != null) prefixCtrl.text = data['prefix'].toString();
+        if (data['cols'] != null) colsCtrl.text = data['cols'].toString();
+        if (data['rows'] != null) rowsCtrl.text = data['rows'].toString();
+        if (data['profileName'] != null) {
+          final saved = data['profileName'].toString();
+          if (profiles.any((p) => p['name'] == saved)) profileName = saved;
+        }
+        if (data['codeMode'] != null) codeMode = data['codeMode'].toString();
+        if (data['passwordMode'] != null) passwordMode = data['passwordMode'].toString();
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _saveState() async {
+    final colorMap = <String, int>{};
+    fontColors.forEach((k, v) => colorMap[k] = v.value);
+    final data = <String, dynamic>{
+      'nameX': nameX, 'nameY': nameY,
+      'userX': userX, 'userY': userY,
+      'passX': passX, 'passY': passY,
+      'profileX': profileX, 'profileY': profileY,
+      'validityX': validityX, 'validityY': validityY,
+      'uptimeX': uptimeX, 'uptimeY': uptimeY,
+      'transferX': transferX, 'transferY': transferY,
+      'priceX': priceX, 'priceY': priceY,
+      'noteX': noteX, 'noteY': noteY,
+      'showName': showName, 'showUser': showUser, 'showPass': showPass,
+      'showProfile': showProfile, 'showValidity': showValidity,
+      'showUptime': showUptime, 'showTransfer': showTransfer,
+      'showPrice': showPrice, 'showNote': showNote,
+      'selectedElement': selectedElement,
+      'fontSizes': fontSizes,
+      'fontColors': colorMap,
+      'network': networkCtrl.text,
+      'count': countCtrl.text,
+      'codeLen': codeLenCtrl.text,
+      'passLen': passLenCtrl.text,
+      'prefix': prefixCtrl.text,
+      'cols': colsCtrl.text,
+      'rows': rowsCtrl.text,
+      'profileName': profileName,
+      'codeMode': codeMode,
+      'passwordMode': passwordMode,
+    };
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_stateKey, jsonEncode(data));
+    } catch (_) {}
   }
 
   Future<void> _loadSavedTemplates() async {
@@ -6489,6 +6741,7 @@ class _UmAdvancedPrintScreenState extends State<UmAdvancedPrintScreen> {
 
   @override
   void dispose() {
+    _saveState();
     networkCtrl.dispose(); countCtrl.dispose(); codeLenCtrl.dispose();
     passLenCtrl.dispose(); prefixCtrl.dispose(); noteCtrl.dispose();
     colsCtrl.dispose(); rowsCtrl.dispose();
@@ -6535,6 +6788,7 @@ class _UmAdvancedPrintScreenState extends State<UmAdvancedPrintScreen> {
                               setState(() { selectedTemplateType = 'builtin'; selectedBuiltinIndex = i; });
                               setModalState(() {});
                               await _saveTemplateSelection();
+                              await _saveState();
                             },
                             child: Container(
                               decoration: BoxDecoration(
@@ -6573,6 +6827,7 @@ class _UmAdvancedPrintScreenState extends State<UmAdvancedPrintScreen> {
                               setState(() { selectedTemplateType = 'custom'; selectedCustomSlot = i; });
                               setModalState(() {});
                               await _saveTemplateSelection();
+                              await _saveState();
                             },
                             child: Container(
                               decoration: BoxDecoration(
@@ -6619,6 +6874,9 @@ class _UmAdvancedPrintScreenState extends State<UmAdvancedPrintScreen> {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('الباقة المختارة غير موجودة')));
       return;
     }
+
+    await _saveState();
+
     final count = (int.tryParse(countCtrl.text.trim()) ?? 1).clamp(1, 10000);
     final codeLen = (int.tryParse(codeLenCtrl.text.trim()) ?? 8).clamp(4, 24);
     final passLen = (int.tryParse(passLenCtrl.text.trim()) ?? 6).clamp(4, 24);
@@ -6655,13 +6913,14 @@ class _UmAdvancedPrintScreenState extends State<UmAdvancedPrintScreen> {
           note: noteCtrl.text.trim(),
         ));
 
-       // بعد التعديل (صحيح)
-umUsers.add({
-  'name': fullCode,
-  if (pass.isNotEmpty) 'password': pass,
-  if (noteCtrl.text.trim().isNotEmpty) 'comment': noteCtrl.text.trim(),
-  '_profile': profileName, // مفتاح داخلي لربط البروفايل لاحقًا
-});
+        umUsers.add({
+          'name': fullCode,
+          if (pass.isNotEmpty) 'password': pass,
+          if (noteCtrl.text.trim().isNotEmpty) 'comment': noteCtrl.text.trim(),
+          '_profile': profileName,
+        });
+      }
+
       setState(() => status = 'جاري الإرسال (0/$count)...');
       final created = await MtApi.instance.createUMUsersBulk(umUsers, (c, t, f) {
         if (mounted) setState(() { completed = c; total = t; status = 'جاري الإضافة للراوتر: $c / $t'; });
@@ -6898,7 +7157,10 @@ umUsers.add({
   Widget _colorDot(Color color) {
     final isSelected = fontColors[selectedElement] == color;
     return GestureDetector(
-      onTap: () => setState(() => fontColors[selectedElement] = color),
+      onTap: () {
+        setState(() => fontColors[selectedElement] = color);
+        _saveState();
+      },
       child: Container(
         width: 28, height: 28,
         decoration: BoxDecoration(
@@ -6931,7 +7193,10 @@ umUsers.add({
         Expanded(flex: 3, child: Container(height: 38, padding: const EdgeInsets.symmetric(horizontal: 8), decoration: BoxDecoration(color: const Color(0xFFF9F9FB), borderRadius: BorderRadius.circular(10), border: Border.all(color: Colors.grey.shade300)), child: child)),
         const SizedBox(width: 8),
         GestureDetector(
-          onTap: () => onChanged(!value),
+          onTap: () {
+            onChanged(!value);
+            _saveState();
+          },
           child: Container(
             width: 32, height: 32,
             decoration: BoxDecoration(color: value ? const Color(0xFF2E9E5B) : Colors.grey.shade300, borderRadius: BorderRadius.circular(8)),
@@ -6954,6 +7219,7 @@ umUsers.add({
           double ny = y + details.delta.dy / previewH;
           onUpdate(nx.clamp(0.0, 0.85), ny.clamp(0.0, 0.85));
         },
+        onPanEnd: (_) => _saveState(),
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
           decoration: BoxDecoration(
@@ -7053,9 +7319,15 @@ umUsers.add({
                 Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
                   Text('المختار: ${_elementTitle(selectedElement)}', style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.black87)),
                   Row(children: [
-                    IconButton(icon: const Icon(Icons.remove_circle_outline, color: Colors.black87), constraints: const BoxConstraints(), padding: EdgeInsets.zero, onPressed: () => setState(() { fontSizes[selectedElement] = (fontSizes[selectedElement]! - 1).clamp(7.0, 32.0); })),
+                    IconButton(icon: const Icon(Icons.remove_circle_outline, color: Colors.black87), constraints: const BoxConstraints(), padding: EdgeInsets.zero, onPressed: () {
+                      setState(() { fontSizes[selectedElement] = (fontSizes[selectedElement]! - 1).clamp(7.0, 32.0); });
+                      _saveState();
+                    }),
                     Padding(padding: const EdgeInsets.symmetric(horizontal: 8), child: Text('${fontSizes[selectedElement]!.toInt()}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15))),
-                    IconButton(icon: const Icon(Icons.add_circle_outline, color: Colors.black87), constraints: const BoxConstraints(), padding: EdgeInsets.zero, onPressed: () => setState(() { fontSizes[selectedElement] = (fontSizes[selectedElement]! + 1).clamp(7.0, 32.0); })),
+                    IconButton(icon: const Icon(Icons.add_circle_outline, color: Colors.black87), constraints: const BoxConstraints(), padding: EdgeInsets.zero, onPressed: () {
+                      setState(() { fontSizes[selectedElement] = (fontSizes[selectedElement]! + 1).clamp(7.0, 32.0); });
+                      _saveState();
+                    }),
                   ]),
                 ]),
                 const SizedBox(height: 6),
@@ -7069,7 +7341,10 @@ umUsers.add({
             _visatikRow(label: 'باقة UM', child: DropdownButtonHideUnderline(child: DropdownButton<String>(
               value: profileName.isEmpty ? null : profileName, isExpanded: true,
               items: profiles.map((p) => DropdownMenuItem(value: p['name'], child: Center(child: Text(p['name'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold))))).toList(),
-              onChanged: (v) => setState(() => profileName = v ?? ''),
+              onChanged: (v) {
+                setState(() => profileName = v ?? '');
+                _saveState();
+              },
             ))),
             _visatikRow(label: 'طول المستخدم', child: TextField(controller: codeLenCtrl, textAlign: TextAlign.center, keyboardType: TextInputType.number, decoration: const InputDecoration(border: InputBorder.none, isDense: true), style: const TextStyle(fontWeight: FontWeight.bold))),
             _visatikRow(label: 'نمط الكود', child: DropdownButtonHideUnderline(child: DropdownButton<String>(
@@ -7079,7 +7354,10 @@ umUsers.add({
                 DropdownMenuItem(value: 'letters', child: Center(child: Text('حروف فقط', style: TextStyle(fontWeight: FontWeight.bold)))),
                 DropdownMenuItem(value: 'alphanumeric', child: Center(child: Text('أرقام + حروف', style: TextStyle(fontWeight: FontWeight.bold)))),
               ],
-              onChanged: (v) => setState(() => codeMode = v ?? 'numbers'),
+              onChanged: (v) {
+                setState(() => codeMode = v ?? 'numbers');
+                _saveState();
+              },
             ))),
             _visatikRow(label: 'نمط كلمة السر', child: DropdownButtonHideUnderline(child: DropdownButton<String>(
               value: passwordMode, isExpanded: true,
@@ -7088,7 +7366,10 @@ umUsers.add({
                 DropdownMenuItem(value: 'random', child: Center(child: Text('عشوائية', style: TextStyle(fontWeight: FontWeight.bold)))),
                 DropdownMenuItem(value: 'empty', child: Center(child: Text('بدون كلمة سر', style: TextStyle(fontWeight: FontWeight.bold)))),
               ],
-              onChanged: (v) => setState(() => passwordMode = v ?? 'same'),
+              onChanged: (v) {
+                setState(() => passwordMode = v ?? 'same');
+                _saveState();
+              },
             ))),
             if (passwordMode == 'random') _visatikRow(label: 'طول كلمة السر', child: TextField(controller: passLenCtrl, textAlign: TextAlign.center, keyboardType: TextInputType.number, decoration: const InputDecoration(border: InputBorder.none, isDense: true), style: const TextStyle(fontWeight: FontWeight.bold))),
             _visatikRow(label: 'عدد الكروت', child: TextField(controller: countCtrl, textAlign: TextAlign.center, keyboardType: TextInputType.number, decoration: const InputDecoration(border: InputBorder.none, isDense: true), style: const TextStyle(fontWeight: FontWeight.bold))),
@@ -7117,28 +7398,28 @@ umUsers.add({
               Center(child: Text(status, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14))),
             ] else ...[
               Row(children: [
-  Expanded(
-    flex: 3,
-    child: ElevatedButton.icon(
-      onPressed: _createAndPrint,
-      icon: const Icon(Icons.print),
-      label: const Text('إنشاء الكروت', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
-      style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF2E9E5B), foregroundColor: Colors.white, minimumSize: const Size(0, 54), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
-    ),
-  ),
-  const SizedBox(width: 8),
-  Expanded(
-    flex: 2,
-    child: ElevatedButton.icon(
-      onPressed: () {
-        Navigator.push(context, MaterialPageRoute(builder: (_) => const UmPreviousFilesScreen()));
-      },
-      icon: const Icon(Icons.folder_copy),
-      label: const Text('الملفات', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
-      style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF6A4C93), foregroundColor: Colors.white, minimumSize: const Size(0, 54), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
-    ),
-  ),
-]),
+                Expanded(
+                  flex: 3,
+                  child: ElevatedButton.icon(
+                    onPressed: _createAndPrint,
+                    icon: const Icon(Icons.print),
+                    label: const Text('إنشاء الكروت', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+                    style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF2E9E5B), foregroundColor: Colors.white, minimumSize: const Size(0, 54), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  flex: 2,
+                  child: ElevatedButton.icon(
+                    onPressed: () {
+                      Navigator.push(context, MaterialPageRoute(builder: (_) => const UmPreviousFilesScreen()));
+                    },
+                    icon: const Icon(Icons.folder_copy),
+                    label: const Text('الملفات', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+                    style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF6A4C93), foregroundColor: Colors.white, minimumSize: const Size(0, 54), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+                  ),
+                ),
+              ]),
               if (status.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 12), child: Center(child: Text(status, style: const TextStyle(color: Colors.orange, fontWeight: FontWeight.bold)))),
             ],
             const SizedBox(height: 20),
@@ -7172,6 +7453,7 @@ umUsers.add({
       ),
     );
   }
+}
 // ==========================================
 // نموذج بيانات كرت User Manager
 // ==========================================
