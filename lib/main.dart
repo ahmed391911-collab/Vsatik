@@ -7663,3 +7663,133 @@ class _UmPreviousFilesScreenState extends State<UmPreviousFilesScreen> {
     );
   }
 }
+Widget _row(String label, String value) => Padding(
+  padding: const EdgeInsets.symmetric(vertical: 2),
+  child: Row(children: [
+    SizedBox(
+      width: 80,
+      child: Text(label,
+          style: const TextStyle(fontSize: 12, color: Colors.black54, fontWeight: FontWeight.w600)),
+    ),
+    Expanded(
+      child: Text(value,
+          style: const TextStyle(fontSize: 13, color: Colors.black87, fontWeight: FontWeight.bold)),
+    ),
+  ]),
+);
+Future<void> _clearExpiredWithProgress(BuildContext context) async {
+  List<String> ids = [];
+  int done = 0;
+  int failed = 0;
+  bool loading = true;
+  bool deleting = false;
+  bool finished = false;
+  String error = '';
+  bool started = false;
+
+  await showDialog(
+    context: context,
+    barrierDismissible: false,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setDlg) {
+        if (!started) {
+          started = true;
+          Future.microtask(() async {
+            try {
+              ids = await MtApi.instance.getUMExpiredSessionIds();
+            } catch (e) {
+              error = '$e';
+            }
+            if (ctx.mounted) setDlg(() => loading = false);
+          });
+        }
+
+        Future<void> startDelete() async {
+          setDlg(() => deleting = true);
+          const chunk = 100;
+          for (int i = 0; i < ids.length; i += chunk) {
+            final end = (i + chunk).clamp(0, ids.length);
+            final part = ids.sublist(i, end);
+            try {
+              await MtApi.instance.removeUMSessionsFast(part);
+              done += part.length;
+            } catch (e) {
+              failed += part.length;
+              await Future.delayed(const Duration(seconds: 2));
+            }
+            if (ctx.mounted) setDlg(() {});
+          }
+          if (ctx.mounted) {
+            setDlg(() {
+              deleting = false;
+              finished = true;
+            });
+          }
+        }
+
+        return Directionality(
+          textDirection: TextDirection.rtl,
+          child: AlertDialog(
+            title: const Text('مسح جلسات اليوزر مانيجر'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (loading) ...[
+                  const CircularProgressIndicator(),
+                  const SizedBox(height: 16),
+                  const Text('جاري حساب الجلسات المنتهية...'),
+                ] else if (error.isNotEmpty)
+                  Text('فشل: $error', style: const TextStyle(color: Colors.red))
+                else if (finished) ...[
+                  const Icon(Icons.check_circle, color: Colors.green, size: 48),
+                  const SizedBox(height: 12),
+                  Text('خلص، اتمسحت $done جلسة',
+                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                  if (failed > 0)
+                    Text('فشلت $failed، حاول تاني',
+                        style: const TextStyle(color: Colors.red)),
+                ] else if (deleting) ...[
+                  LinearProgressIndicator(value: ids.isEmpty ? null : done / ids.length),
+                  const SizedBox(height: 16),
+                  Text('$done من ${ids.length}',
+                      style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 8),
+                  const Text('جاري المسح، ما تقفل التطبيق...'),
+                  if (failed > 0)
+                    Text('فشلت $failed', style: const TextStyle(color: Colors.red)),
+                ] else ...[
+                  Text('${ids.length}',
+                      style: const TextStyle(fontSize: 36, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 8),
+                  const Text('جلسة منتهية'),
+                  const SizedBox(height: 8),
+                  const Text('الجلسات الشغالة ما بتتمسح',
+                      style: TextStyle(color: Colors.black54)),
+                ],
+              ],
+            ),
+            actions: [
+              if (!loading && !deleting && !finished && error.isEmpty) ...[
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('إلغاء'),
+                ),
+                ElevatedButton(
+                  onPressed: ids.isEmpty ? null : startDelete,
+                  style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.red, foregroundColor: Colors.white),
+                  child: const Text('مسح الجلسات'),
+                ),
+              ],
+              if (finished || error.isNotEmpty)
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('أوكي'),
+                ),
+            ],
+          ),
+        );
+      },
+    ),
+  );
+}
