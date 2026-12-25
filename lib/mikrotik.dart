@@ -909,7 +909,6 @@ Future<List<Map<String, String>>> getUMProfilesWithLimitations() async {
   return result;
 }
 
-// إنشاء مستخدمي UM جماعي — pipelining (سريع جدًا)
 Future<int> createUMUsersBulk(
   List<Map<String, String>> users,
   void Function(int completed, int total, int failed)? onProgress, {
@@ -940,18 +939,43 @@ Future<int> createUMUsersBulk(
 
       _batchSuccessCount = 0;
       _batchFailedCount = 0;
-      _batchRemaining = batch.length;
+      _batchRemaining = batch.length * 2; // أمران لكل مستخدم
       _batchCompleter = Completer<void>();
 
       for (final u in batch) {
-        final words = <String>['/user-manager/user/add'];
+        final profile = u['_profile'] ?? '';
+        final name = u['name'] ?? '';
+
+        // الأمر 1: إضافة المستخدم (باستخدام name الصحيح)
+        final wordsAdd = <String>['/user-manager/user/add'];
         for (final e in u.entries) {
-          words.add('=${e.key}=${e.value}');
+          if (e.key.startsWith('_')) continue;
+          wordsAdd.add('=${e.key}=${e.value}');
         }
-        final buffer = <int>[];
-        for (final w in words) buffer.addAll(_encodeWord(w));
-        buffer.add(0);
-        _socket!.add(buffer);
+        final bufAdd = <int>[];
+        for (final w in wordsAdd) bufAdd.addAll(_encodeWord(w));
+        bufAdd.add(0);
+        _socket!.add(bufAdd);
+
+        // الأمر 2: ربط البروفايل (إن وُجد)
+        if (profile.isNotEmpty && name.isNotEmpty) {
+          final wordsProf = <String>['/user-manager/user-profile/add'];
+          wordsProf.add('=user=$name');
+          wordsProf.add('=profile=$profile');
+          final bufProf = <int>[];
+          for (final w in wordsProf) bufProf.addAll(_encodeWord(w));
+          bufProf.add(0);
+          _socket!.add(bufProf);
+        } else {
+          // لا يوجد بروفايل
+          _batchRemaining--;
+          _batchSuccessCount++;
+          if (_batchRemaining <= 0) {
+            final c = _batchCompleter;
+            _batchCompleter = null;
+            if (c != null && !c.isCompleted) c.complete();
+          }
+        }
       }
       await _socket!.flush();
 
@@ -969,7 +993,7 @@ Future<int> createUMUsersBulk(
         throw MtException('Batch failed: $e');
       }
 
-      totalSuccess += _batchSuccessCount;
+      totalSuccess += _batchSuccessCount ~/ 2;
       totalFailed += _batchFailedCount;
 
       onProgress?.call(totalSuccess, total, totalFailed);
