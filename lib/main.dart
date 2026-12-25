@@ -6655,14 +6655,13 @@ class _UmAdvancedPrintScreenState extends State<UmAdvancedPrintScreen> {
           note: noteCtrl.text.trim(),
         ));
 
-        umUsers.add({
-          'username': fullCode,
-          if (pass.isNotEmpty) 'password': pass,
-          'profile': profileName,
-          if (noteCtrl.text.trim().isNotEmpty) 'comment': noteCtrl.text.trim(),
-        });
-      }
-
+       // بعد التعديل (صحيح)
+umUsers.add({
+  'name': fullCode,
+  if (pass.isNotEmpty) 'password': pass,
+  if (noteCtrl.text.trim().isNotEmpty) 'comment': noteCtrl.text.trim(),
+  '_profile': profileName, // مفتاح داخلي لربط البروفايل لاحقًا
+});
       setState(() => status = 'جاري الإرسال (0/$count)...');
       final created = await MtApi.instance.createUMUsersBulk(umUsers, (c, t, f) {
         if (mounted) setState(() { completed = c; total = t; status = 'جاري الإضافة للراوتر: $c / $t'; });
