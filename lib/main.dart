@@ -530,29 +530,25 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                   ),
                                 ],
                               ),
-                              const SizedBox(height: 16),
-                              if (_selectedTab == 0) ...[
-                                _menuItem('👥 المشتركين والباقات', 'إدارة الكروت والباقات', onTap: () {
-                                  Navigator.push(context, MaterialPageRoute(builder: (_) => const SubscribersScreen()));
-                                }),
-                                _menuItem('🎫 بطاقة واحدة', 'كرت واحد', onTap: () {
-                                  Navigator.push(context, MaterialPageRoute(builder: (_) => const SingleCardScreen()));
-                                }),
-                                _menuItem('⚡ طباعة سريعة', 'طباعة كروت PDF', onTap: () {
-                                  Navigator.push(context, MaterialPageRoute(builder: (_) => const BulkCreateScreen()));
-                                }),
-                                _menuItem('✨ طباعة متقدمة', 'طباعة احترافية بقوالب', isSpecial: true, onTap: () {
-                                  Navigator.push(context, MaterialPageRoute(builder: (_) => const AdvancedPrintScreen()));
-                                }),
-                                _menuItem('🔐 الصلاحيات', 'تفعيل الصلاحيات', onTap: () {
-                                  Navigator.push(context, MaterialPageRoute(builder: (_) => const PermissionsScreen()));
-                                }),
-                              ] else ...[
-    _menuItem('👥 الباقات والمشتركين', 'إدارة باقات ومشتركي RADIUS', onTap: () {
-    Navigator.push(context, MaterialPageRoute(builder: (_) => const UserManagerScreen()));
+                             if (_selectedTab == 0) ...[
+  _menuItem('👥 المشتركين والباقات', 'إدارة الكروت والباقات', onTap: () {
+    Navigator.push(context, MaterialPageRoute(builder: (_) => const SubscribersScreen()));
   }),
-  _menuItem('🎫 إضافة كارت واحد', 'اسم الشبكة والبروفايل بس، الباقي أوتوماتيك', onTap: () {
-    Navigator.push(context, MaterialPageRoute(builder: (_) => const UmAddOneCardScreen()));
+  _menuItem('🎫 بطاقة واحدة', 'كرت واحد', onTap: () {
+    Navigator.push(context, MaterialPageRoute(builder: (_) => const SingleCardScreen()));
+  }),
+  _menuItem('⚡ طباعة سريعة', 'طباعة كروت PDF', onTap: () {
+    Navigator.push(context, MaterialPageRoute(builder: (_) => const BulkCreateScreen()));
+  }),
+  _menuItem('✨ طباعة متقدمة', 'طباعة احترافية بقوالب', isSpecial: true, onTap: () {
+    Navigator.push(context, MaterialPageRoute(builder: (_) => const AdvancedPrintScreen()));
+  }),
+  _menuItem('🔐 الصلاحيات', 'تفعيل الصلاحيات', onTap: () {
+    Navigator.push(context, MaterialPageRoute(builder: (_) => const PermissionsScreen()));
+  }),
+] else ...[
+  _menuItem('👥 الباقات والمشتركين', 'إدارة باقات ومشتركي RADIUS', onTap: () {
+    Navigator.push(context, MaterialPageRoute(builder: (_) => const UserManagerScreen()));
   }),
   _menuItem('✨ الطباعة المتقدمة', 'طباعة احترافية بقوالب', isSpecial: true, onTap: () {
     Navigator.push(context, MaterialPageRoute(builder: (_) => const UmAdvancedPrintScreen()));
