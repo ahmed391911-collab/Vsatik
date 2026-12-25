@@ -7453,7 +7453,6 @@ class _UmAdvancedPrintScreenState extends State<UmAdvancedPrintScreen> {
       ),
     );
   }
-}
 // ==========================================
 // نموذج بيانات كرت User Manager
 // ==========================================
