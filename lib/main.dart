@@ -1784,7 +1784,7 @@ class _BulkCreateScreenState extends State<BulkCreateScreen> {
       final codes = MtApi.instance.generateUniqueCodes(count, codeLen);
       final sizeBytes = sizeUnit == 'G' ? sizeVal * 1073741824 : sizeVal * 1048576;
       final uptimeStr = '${durVal}${durationUnit}';
-      final macDomain = bindMac ? 'bent.vst' : 'nobent.vst';
+      final macDomain = bindMac ? 'bind.vst' : 'nobind.vst';
       final emailStr = '$uptimeStr.${sizeVal}${sizeUnit}@$macDomain';
       final commentBase = 'B:${batchCtrl.text}';
 
@@ -2468,7 +2468,7 @@ class _BulkCreateScreenState extends State<BulkCreateScreen> {
                               color: bindMac ? const Color(0xFF2E9E5B) : Colors.orange.shade800),
                           const SizedBox(width: 8),
                           Text(
-                            bindMac ? 'ربط بأول ماك - مفعل (bent.vst)' : 'ربط بأول ماك - عدم الربط (nobent.vst)',
+                            bindMac ? 'ربط بأول ماك - مفعل (bind.vst)' : 'ربط بأول ماك - عدم الربط (nobind.vst)',
                             style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
                           ),
                         ],
@@ -3032,7 +3032,7 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
       final sizeBytes = sizeUnit == 'G' ? sizeVal * 1073741824 : sizeVal * 1048576;
       final uptime = durVal > 0 ? '$durVal$durationUnit' : '0s';
 
-      final macDomain = bindMac ? 'bent.vst' : 'nobent.vst';
+      final macDomain = bindMac ? 'bind.vst' : 'nobind.vst';
       final email = '$uptime.${sizeVal}${sizeUnit}@$macDomain';
 
       final vouchers = <Map<String, String>>[];
@@ -4065,7 +4065,7 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
                             color: bindMac ? const Color(0xFF2E9E5B) : Colors.orange.shade800),
                         const SizedBox(width: 8),
                         Text(
-                          bindMac ? 'ربط بأول ماك - مفعل (bent.vst)' : 'ربط بأول ماك - عدم الربط (nobent.vst)',
+                          bindMac ? 'ربط بأول ماك - مفعل (bind.vst)' : 'ربط بأول ماك - عدم الربط (nobind.vst)',
                           style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
                         ),
                       ],
@@ -4655,7 +4655,7 @@ class _PreviousFilesScreenState extends State<PreviousFilesScreen> {
 }
 
 // ==========================================
-// شاشة الصلاحيات
+// شاشة الصلاحيات (خفيفة + تدعم v6/v7 + ربط مرن بالأنتينات)
 // ==========================================
 class PermissionsScreen extends StatefulWidget {
   const PermissionsScreen({super.key});
@@ -4666,88 +4666,158 @@ class PermissionsScreen extends StatefulWidget {
 class _PermissionsScreenState extends State<PermissionsScreen> {
   static const _masterScriptName = 'vt_master';
   static const _masterSchedulerName = 'vt_sched';
-  static const _masterInterval = '1m';
-  static const _masterScriptComment = 'VISATIK Master Expiry Script';
-  static const _masterSchedulerComment = 'VISATIK Master Scheduler (1min)';
+  static const _masterInterval = '2m';
+  static const _masterScriptComment = 'VISATIK Smart Expiry Script';
+  static const _masterSchedulerComment = 'VISATIK Smart Scheduler (2min)';
 
+  // 1. سكريبت المراقبة الموحد (يفحص الكروت الفعالة فقط + يدعم v6 و v7)
   static const _masterScriptSource = r'''
-:if ([/system clock get date] ~ "1970") do={ :return 0 }
-:local nowDate [/system clock get date]
-:local nowTime [/system clock get time]
-:foreach u in=[/ip hotspot user find where comment~"exp="] do={
-  :local c [/ip hotspot user get $u comment]
-  :local expStr [:pick $c ([:find $c "exp="] + 4) [:len $c]]
-  :local expDate [:pick $expStr 0 10]
-  :local expTime [:pick $expStr 11 19]
-  :if (($nowDate > $expDate) || (($nowDate = $expDate) && ($nowTime > $expTime))) do={
-    :local uname [/ip hotspot user get $u name]
-    /ip hotspot active remove [find user=$uname]
-    /ip hotspot user set $u disabled=yes
-    /system scheduler remove [find name=("exp-" . $uname)]
+:do {
+  :local curDate [/system clock get date]
+  :if ($curDate ~ "1970") do={ :return 0 }
+  :local curTime [/system clock get time]
+  :local nowIso ""
+  :if ([:find $curDate "-"] = 4) do={
+    :set nowIso ($curDate . " " . $curTime)
+  } else={
+    :local mStr [:pick $curDate 0 3]
+    :local mon 1
+    :local months [:toarray "jan,feb,mar,apr,may,jun,jul,aug,sep,oct,nov,dec"]
+    :for mIdx from=0 to=11 do={ :if (($months->$mIdx) = $mStr) do={ :set mon ($mIdx + 1) } }
+    :local monStr $mon; :if ($mon < 10) do={ :set monStr ("0" . $mon) }
+    :set nowIso ([:pick $curDate 7 11] . "-" . $monStr . "-" . [:pick $curDate 4 6] . " " . $curTime)
   }
-}
+
+  :foreach uid in=[/ip hotspot user find where disabled=no comment~"exp="] do={
+    :local c [/ip hotspot user get $uid comment]
+    :local pos [:find $c "exp="]
+    :if ([:typeof $pos] = "num") do={
+      :local expVal [:pick $c ($pos + 4) ($pos + 23)]
+      :if (([:len $expVal] = 19) && ($nowIso >= $expVal)) do={
+        :local uname [/ip hotspot user get $uid name]
+        /ip hotspot active remove [find user=$uname]
+        /ip hotspot user set $uid disabled=yes
+      }
+    }
+  }
+} on-error={}
 ''';
 
+  // 2. سكريبت البروفايل الخفيف (ربط مرن بالأنتينات + حساب الصلاحية بدون جداول فردية)
   static const _profileScriptSource = r'''
-:local curDate [/system clock get date]
-:if ($curDate ~ "1970") do={
-/log warning "EXP-STOP clock is 1970"
-} else={
-:local u $user
-:local c [/ip hotspot user get [find name=$u] comment]
-:local mail [/ip hotspot user get [find name=$u] email]
-/log warning ("EXP-START user=" . $u . " mail=" . $mail . " comment=" . $c)
-:if (!($c ~ "exp=")) do={
-:local at [:find $mail "@"]
-:if ([:typeof $at] = "num") do={ :set mail [:pick $mail 0 $at] }
-:local addDays 0
-:local addHours 0
-:local addMins 0
-:local rest $mail
-:local p [:find $rest "d"]
-:if ([:typeof $p] = "num") do={ :set addDays [:tonum [:pick $rest 0 $p]]; :set rest [:pick $rest ($p + 1) [:len $rest]] }
-:set p [:find $rest "h"]
-:if ([:typeof $p] = "num") do={ :set addHours [:tonum [:pick $rest 0 $p]]; :set rest [:pick $rest ($p + 1) [:len $rest]] }
-:set p [:find $rest "m"]
-:if ([:typeof $p] = "num") do={ :set addMins [:tonum [:pick $rest 0 $p]] }
-:if (($addDays = 0) && ($addHours = 0) && ($addMins = 0)) do={ :set addHours 8 }
-/log warning ("EXP-PARSED d=" . $addDays . " h=" . $addHours . " m=" . $addMins)
-:local curTime [/system clock get time]
-:local curSec (([:tonum [:pick $curTime 0 2]] * 3600) + ([:tonum [:pick $curTime 3 5]] * 60) + [:tonum [:pick $curTime 6 8]])
-:local totalSec ($curSec + ($addDays * 86400) + ($addHours * 3600) + ($addMins * 60))
-:local carryDays ($totalSec / 86400)
-:local expSec ($totalSec % 86400)
-:local expH ($expSec / 3600)
-:local expM (($expSec % 3600) / 60)
-:local expS ($expSec % 60)
-:local expHStr $expH
-:if ($expH < 10) do={ :set expHStr ("0" . $expH) }
-:local expMStr $expM
-:if ($expM < 10) do={ :set expMStr ("0" . $expM) }
-:local expSStr $expS
-:if ($expS < 10) do={ :set expSStr ("0" . $expS) }
-:local expTime ($expHStr . ":" . $expMStr . ":" . $expSStr)
-:local year [:tonum [:pick $curDate 0 4]]
-:local mon [:tonum [:pick $curDate 5 7]]
-:local day ([:tonum [:pick $curDate 8 10]] + $carryDays)
-:for i from=1 to=24 do={
-:local daysInMon 31
-:if ($mon = 2) do={ :set daysInMon 28 }
-:if (($mon = 4) || ($mon = 6) || ($mon = 9) || ($mon = 11)) do={ :set daysInMon 30 }
-:if ($day > $daysInMon) do={ :set day ($day - $daysInMon); :set mon ($mon + 1); :if ($mon > 12) do={ :set mon 1; :set year ($year + 1) } }
-}
-:local dayStr $day
-:if ($day < 10) do={ :set dayStr ("0" . $day) }
-:local monStr $mon
-:if ($mon < 10) do={ :set monStr ("0" . $mon) }
-:local expDate ($year . "-" . $monStr . "-" . $dayStr)
-:local expStr ($expDate . " " . $expTime)
-/log warning ("EXP-END " . $expStr)
-/ip hotspot user set [find name=$u] comment=($c . " exp=" . $expStr)
-/system scheduler remove [find name=("exp-" . $u)]
-/system scheduler add name=("exp-" . $u) start-date=$expDate start-time=$expTime interval=0 on-event=("/ip hotspot active remove [find user=\"" . $u . "\"]; /ip hotspot user set [find name=\"" . $u . "\"] disabled=yes; /system scheduler remove [find name=\"exp-" . $u . "\"]")
-}
-}
+:do {
+  :local curDate [/system clock get date]
+  :if ($curDate ~ "1970") do={
+    /log warning "EXP-STOP clock is 1970"
+  } else={
+    :local u $user
+    :local userId [/ip hotspot user find name=$u]
+    :if ($userId != "") do={
+      :local c [/ip hotspot user get $userId comment]
+      :local mail [/ip hotspot user get $userId email]
+
+      # أ. الربط المرن بالجهاز عبر الأنتينات المتعددة (@bind.vst)
+      :if ($mail ~ "@bind\\.vst") do={
+        :local activeMac [/ip hotspot active get [find user=$u] mac-address]
+        :if ([:len $activeMac] >= 17) do={
+          :local tailMac [:pick $activeMac 9 17]
+          :local hostName ""
+          :local leaseId [/ip dhcp-server lease find mac-address=$activeMac]
+          :if ($leaseId != "") do={
+            :set hostName [/ip dhcp-server lease get $leaseId host-name]
+          }
+
+          :if (!($c ~ "dev=")) do={
+            :set c ($c . " dev=" . $tailMac . "|" . $hostName)
+            /ip hotspot user set $userId comment=$c
+          } else={
+            :local devPos [:find $c "dev="]
+            :local savedDev [:pick $c ($devPos + 4) [:len $c]]
+            :local pipePos [:find $savedDev "|"]
+            :if ([:typeof $pipePos] = "num") do={
+              :local savedTail [:pick $savedDev 0 $pipePos]
+              :local savedHost ""
+              :local spPos [:find $savedDev " "]
+              :if ([:typeof $spPos] = "num") do={
+                :set savedHost [:pick $savedDev ($pipePos + 1) $spPos]
+              } else={
+                :set savedHost [:pick $savedDev ($pipePos + 1) [:len $savedDev]]
+              }
+
+              :local isSame false
+              :if ($tailMac = $savedTail) do={ :set isSame true }
+              :if (([:len $hostName] > 2) && ($hostName = $savedHost)) do={ :set isSame true }
+
+              :if (!$isSame) do={
+                /ip hotspot active remove [find user=$u]
+                /log warning ("BIND-BLOCK user=" . $u . " unauthorized=" . $activeMac)
+                :return 0
+              }
+            }
+          }
+        }
+      }
+
+      # ب. تسجيل وقت الانتهاء عند أول دخول فقط (بدون إنشاء Scheduler فردي)
+      :if (!($c ~ "exp=")) do={
+        :local durPart $mail
+        :local at [:find $durPart "@"]
+        :if ([:typeof $at] = "num") do={ :set durPart [:pick $durPart 0 $at] }
+        :local dot [:find $durPart "."]
+        :if ([:typeof $dot] = "num") do={ :set durPart [:pick $durPart 0 $dot] }
+
+        :local addDays 0; :local addHours 0; :local addMins 0
+        :local rest $durPart
+        :local p [:find $rest "d"]
+        :if ([:typeof $p] = "num") do={ :set addDays [:tonum [:pick $rest 0 $p]]; :set rest [:pick $rest ($p + 1) [:len $rest]] }
+        :set p [:find $rest "h"]
+        :if ([:typeof $p] = "num") do={ :set addHours [:tonum [:pick $rest 0 $p]]; :set rest [:pick $rest ($p + 1) [:len $rest]] }
+        :set p [:find $rest "m"]
+        :if ([:typeof $p] = "num") do={ :set addMins [:tonum [:pick $rest 0 $p]] }
+        :if (($addDays = 0) && ($addHours = 0) && ($addMins = 0)) do={ :set addHours 8 }
+
+        :local curTime [/system clock get time]
+        :local curSec (([:tonum [:pick $curTime 0 2]] * 3600) + ([:tonum [:pick $curTime 3 5]] * 60) + [:tonum [:pick $curTime 6 8]])
+        :local totalSec ($curSec + ($addDays * 86400) + ($addHours * 3600) + ($addMins * 60))
+        :local carryDays ($totalSec / 86400)
+        :local expSec ($totalSec % 86400)
+        :local expH ($expSec / 3600)
+        :local expM (($expSec % 3600) / 60)
+        :local expS ($expSec % 60)
+
+        :local expHStr $expH; :if ($expH < 10) do={ :set expHStr ("0" . $expH) }
+        :local expMStr $expM; :if ($expM < 10) do={ :set expMStr ("0" . $expM) }
+        :local expSStr $expS; :if ($expS < 10) do={ :set expSStr ("0" . $expS) }
+
+        :local year 2026; :local mon 1; :local day 1
+        :if ([:find $curDate "-"] = 4) do={
+          :set year [:tonum [:pick $curDate 0 4]]
+          :set mon [:tonum [:pick $curDate 5 7]]
+          :set day ([:tonum [:pick $curDate 8 10]] + $carryDays)
+        } else={
+          :local mStr [:pick $curDate 0 3]
+          :local months [:toarray "jan,feb,mar,apr,may,jun,jul,aug,sep,oct,nov,dec"]
+          :for mIdx from=0 to=11 do={ :if (($months->$mIdx) = $mStr) do={ :set mon ($mIdx + 1) } }
+          :set day ([:tonum [:pick $curDate 4 6]] + $carryDays)
+          :set year [:tonum [:pick $curDate 7 11]]
+        }
+
+        :for i from=1 to=24 do={
+          :local daysInMon 31
+          :if ($mon = 2) do={ :set daysInMon 28 }
+          :if (($mon = 4) || ($mon = 6) || ($mon = 9) || ($mon = 11)) do={ :set daysInMon 30 }
+          :if ($day > $daysInMon) do={ :set day ($day - $daysInMon); :set mon ($mon + 1); :if ($mon > 12) do={ :set mon 1; :set year ($year + 1) } }
+        }
+
+        :local dayStr $day; :if ($day < 10) do={ :set dayStr ("0" . $day) }
+        :local monStr $mon; :if ($mon < 10) do={ :set monStr ("0" . $mon) }
+        :local expStr ($year . "-" . $monStr . "-" . $dayStr . " " . $expHStr . ":" . $expMStr . ":" . $expSStr)
+
+        /ip hotspot user set $userId comment=($c . " exp=" . $expStr)
+      }
+    }
+  }
+} on-error={}
 ''';
 
   List<Map<String, String>> profiles = [];
@@ -4790,7 +4860,7 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
 
   bool _profileHasScript(Map<String, String> p) {
     final ol = p['on-login'] ?? '';
-    return ol.contains('EXP-PARSED') || ol.contains('exp=');
+    return ol.contains('exp=') || ol.contains('@bind');
   }
 
   Future<void> _toggleMaster() async {
@@ -4827,7 +4897,7 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
           setState(() {
             masterInstalled = true;
             busy = false;
-            status = 'تم فتح الصلاحيات (الجدول يعمل كل دقيقة)';
+            status = 'تم تفعيل المراقبة الذكية (بدون ثقل على الراوتر)';
           });
         }
       }
@@ -4864,7 +4934,7 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
         if (mounted) {
           setState(() {
             busy = false;
-            status = 'تم تفعيل ${p['name']}';
+            status = 'تم تفعيل ${p['name']} (صلاحية + ربط مرن)';
           });
         }
       }
@@ -4885,7 +4955,7 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
       child: Scaffold(
         backgroundColor: const Color(0xFFF5F5F0),
         appBar: AppBar(
-          title: const Text('الصلاحيات', style: TextStyle(color: Colors.white)),
+          title: const Text('الصلاحيات والربط الذكي', style: TextStyle(color: Colors.white)),
           backgroundColor: const Color(0xFF6A4C93),
           iconTheme: const IconThemeData(color: Colors.white),
         ),
@@ -4901,28 +4971,16 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
                       child: ElevatedButton.icon(
                         onPressed: busy ? null : _toggleMaster,
                         icon: Icon(
-                          masterInstalled
-                              ? Icons.check_circle
-                              : Icons.power_settings_new,
+                          masterInstalled ? Icons.check_circle : Icons.power_settings_new,
                           color: Colors.white,
                         ),
                         label: Text(
-                          masterInstalled
-                              ? 'إيقاف الصلاحيات (الجدول)'
-                              : 'فتح الصلاحيات (الجدول)',
-                          style: const TextStyle(
-                            fontSize: 18,
-                            color: Colors.white,
-                            fontWeight: FontWeight.bold,
-                          ),
+                          masterInstalled ? 'إيقاف الصلاحيات (الجدول)' : 'فتح الصلاحيات (الجدول الذكي)',
+                          style: const TextStyle(fontSize: 17, color: Colors.white, fontWeight: FontWeight.bold),
                         ),
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: masterInstalled
-                              ? Colors.green
-                              : const Color(0xFF6A4C93),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
+                          backgroundColor: masterInstalled ? Colors.green : const Color(0xFF6A4C93),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                         ),
                       ),
                     ),
@@ -4932,10 +4990,7 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
                       padding: const EdgeInsets.symmetric(horizontal: 12),
                       child: Text(
                         status,
-                        style: const TextStyle(
-                          color: Colors.orange,
-                          fontWeight: FontWeight.bold,
-                        ),
+                        style: const TextStyle(color: Colors.orange, fontWeight: FontWeight.bold),
                       ),
                     ),
                   const Divider(),
@@ -4944,12 +4999,8 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
                     child: Align(
                       alignment: Alignment.centerRight,
                       child: Text(
-                        'الباقات - سكريبت لكل بروفايل',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.black87,
-                        ),
+                        'الباقات - حقن الصلاحية والربط المرن لكل بروفايل',
+                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.black87),
                       ),
                     ),
                   ),
@@ -4964,41 +5015,30 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
                               final has = _profileHasScript(p);
                               return Card(
                                 margin: const EdgeInsets.only(bottom: 8),
-                                color: has
-                                    ? const Color(0xFFE8F5E9)
-                                    : Colors.white,
+                                color: has ? const Color(0xFFE8F5E9) : Colors.white,
                                 shape: RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(12),
                                   side: BorderSide(
-                                    color: has
-                                        ? Colors.green
-                                        : Colors.grey.shade300,
+                                    color: has ? Colors.green : Colors.grey.shade300,
                                     width: has ? 2 : 1,
                                   ),
                                 ),
                                 child: Padding(
                                   padding: const EdgeInsets.all(12),
                                   child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
+                                    crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
                                       Row(
                                         children: [
                                           Expanded(
                                             child: Text(
                                               p['name'] ?? 'بدون اسم',
-                                              style: const TextStyle(
-                                                fontSize: 18,
-                                                fontWeight: FontWeight.bold,
-                                                color: Colors.black87,
-                                              ),
+                                              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.black87),
                                             ),
                                           ),
                                           Switch(
                                             value: has,
-                                            onChanged: busy
-                                                ? null
-                                                : (_) => _toggleProfile(p),
+                                            onChanged: busy ? null : (_) => _toggleProfile(p),
                                             activeColor: Colors.green,
                                           ),
                                         ],
@@ -5006,25 +5046,13 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
                                       const SizedBox(height: 4),
                                       Row(
                                         children: [
-                                          Icon(
-                                            has
-                                                ? Icons.timer
-                                                : Icons.timer_off,
-                                            size: 16,
-                                            color: has
-                                                ? Colors.green
-                                                : Colors.grey,
-                                          ),
+                                          Icon(has ? Icons.timer : Icons.timer_off, size: 16, color: has ? Colors.green : Colors.grey),
                                           const SizedBox(width: 4),
                                           Expanded(
                                             child: Text(
-                                              has
-                                                  ? 'المدة: من إيميل المستخدم (5h / 2d / 8h افتراضي)'
-                                                  : 'غير مفعّل',
+                                              has ? 'مفعّل: حساب المدة + ربط مرن بالأنتينات (@bind.vst)' : 'غير مفعّل',
                                               style: TextStyle(
-                                                color: has
-                                                    ? Colors.green.shade700
-                                                    : Colors.grey,
+                                                color: has ? Colors.green.shade700 : Colors.grey,
                                                 fontWeight: FontWeight.bold,
                                                 fontSize: 12,
                                               ),
@@ -5035,10 +5063,7 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
                                       const SizedBox(height: 2),
                                       Text(
                                         'السرعة: ${p['rate-limit'] ?? 'مفتوح'}',
-                                        style: const TextStyle(
-                                          fontSize: 12,
-                                          color: Colors.black54,
-                                        ),
+                                        style: const TextStyle(fontSize: 12, color: Colors.black54),
                                       ),
                                     ],
                                   ),
@@ -5141,7 +5166,7 @@ class _SingleCardScreenState extends State<SingleCardScreen> {
 
       final sizeBytes = sizeUnit == 'G' ? sizeVal * 1073741824 : sizeVal * 1048576;
       final uptime = durVal > 0 ? '$durVal$durationUnit' : '0s';
-      final macDomain = bindMac ? 'bent.vst' : 'nobent.vst';
+      final macDomain = bindMac ? 'bind.vst' : 'nobind.vst';
       final email = '$uptime.${sizeVal}${sizeUnit}@$macDomain';
 
       final voucher = <String, String>{
@@ -5291,7 +5316,7 @@ class _SingleCardScreenState extends State<SingleCardScreen> {
                               color: bindMac ? const Color(0xFF2E9E5B) : Colors.orange.shade800),
                           const SizedBox(width: 8),
                           Text(
-                            bindMac ? 'ربط بأول ماك - مفعل (bent.vst)' : 'ربط بأول ماك - عدم الربط (nobent.vst)',
+                            bindMac ? 'ربط بأول ماك - مفعل (bind.vst)' : 'ربط بأول ماك - عدم الربط (nobind.vst)',
                             style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
                           ),
                         ],
