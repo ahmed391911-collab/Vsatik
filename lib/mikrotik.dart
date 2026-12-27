@@ -237,10 +237,18 @@ class MtApi {
 
   Future<void> _connectAndAuth(String host, String user, String pass) async {
     _dropSocketOnly();
+   String cleanHost = host.trim();
+    int port = 8728;
+    if (cleanHost.contains(':')) {
+      final parts = cleanHost.split(':');
+      cleanHost = parts[0].trim();
+      port = int.tryParse(parts[1].trim()) ?? 8728;
+    }
+
     _socket = await Socket.connect(
-      host,
-      8728,
-      timeout: const Duration(seconds: 5),
+      cleanHost,
+      port,
+      timeout: const Duration(seconds: 7),
     );
     _socket!.setOption(SocketOption.tcpNoDelay, true);
     _buffer.clear();
