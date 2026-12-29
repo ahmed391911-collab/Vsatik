@@ -237,7 +237,7 @@ class MtApi {
 
   Future<void> _connectAndAuth(String host, String user, String pass) async {
     _dropSocketOnly();
-   String cleanHost = host.trim();
+    String cleanHost = host.trim();
     int port = 8728;
     if (cleanHost.contains(':')) {
       final parts = cleanHost.split(':');
@@ -416,6 +416,13 @@ class MtApi {
     });
   }
 
+  // ✅ [جديد] نسخة موسعة — للمتصلين الآن (ActiveUsersScreen)
+  Future<List<Map<String, String>>> getActiveUsersFull() async {
+    return _sendCommand('/ip/hotspot/active/print', args: {
+      '.proplist': '.id,user,address,mac-address,uptime,bytes-in,bytes-out,radius',
+    });
+  }
+
   Future<MtSnapshot> getSnapshot() async {
     try {
       final users = await getUsers();
@@ -496,9 +503,7 @@ class MtApi {
     });
   }
 
-  // =========================================================
-  // [جديد] تعديل مستخدم كامل (اسم/باقة/باسورد/ملاحظة)
-  // =========================================================
+  // تعديل مستخدم كامل (اسم/باقة/باسورد/ملاحظة)
   Future<void> updateUserFull(
     String id, {
     String? name,
@@ -516,9 +521,7 @@ class MtApi {
     await _sendCommand('/ip/hotspot/user/set', args: args);
   }
 
-  // =========================================================
-  // [جديد] إضافة مستخدم واحد (للإضافة / النسخ)
-  // =========================================================
+  // إضافة مستخدم واحد (للإضافة / النسخ)
   Future<void> addUserSingle({
     required String name,
     required String password,
@@ -572,9 +575,7 @@ class MtApi {
     });
   }
 
-  // =========================================================
   // إنشاء كروت جماعي — Pipelining (سريع جدًا: 5000 كرت ~3 ثواني)
-  // =========================================================
   Future<int> createVouchersBulk(
     List<Map<String, String>> vouchers,
     void Function(int completed, int total, int failed)? onProgress, {
@@ -699,9 +700,7 @@ class MtApi {
 
   void disconnect() => close();
 
-  // =========================================================
   // الصلاحيات: Profiles On-Login + Scripts + Schedulers
-  // =========================================================
 
   Future<List<Map<String, String>>> getProfilesWithOnLogin() async {
     return _sendCommand('/ip/hotspot/user/profile/print', args: {
@@ -803,9 +802,7 @@ class MtApi {
     }
   }
 
-  // =========================================================
-  // [جديد] الزمن والمنطقة الزمنية
-  // =========================================================
+  // الزمن والمنطقة الزمنية
   Future<List<Map<String, String>>> getClock() async {
     return _sendCommand('/system/clock/print', args: {
       '.proplist': 'time,date,time-zone-name,gmt-offset,time-zone-autodetect',
@@ -819,9 +816,7 @@ class MtApi {
     });
   }
 
-  // =========================================================
-  // [جديد] User Manager (RADIUS) — قراءة
-  // =========================================================
+  // User Manager (RADIUS) — قراءة
   Future<List<Map<String, String>>> getUMProfiles() async {
     return _sendCommand('/user-manager/profile/print');
   }
@@ -833,211 +828,216 @@ class MtApi {
   Future<List<Map<String, String>>> getUMSessions() async {
     return _sendCommand('/user-manager/session/print');
   }
- Future<List<String>> getUMExpiredSessionIds() async {
-  final rows = await _sendCommand(
-    '/user-manager/session/print',
-    args: {
-      '.proplist': '.id,active',
-    },
-  );
-  return rows
-      .where((r) => (r['active'] ?? 'no') != 'yes')
-      .map((r) => r['.id'] ?? '')
-      .where((e) => e.isNotEmpty)
-      .toList();
-}
 
-Future<void> removeUMSessionsFast(List<String> ids) async {
-  await _sendCommand(
-    '/user-manager/session/remove',
-    args: {
-      'numbers': ids.join(','),
-    },
-  );
-}
-    Future<void> addUMProfile(String name, String validity, String price) async {
+  Future<List<String>> getUMExpiredSessionIds() async {
+    final rows = await _sendCommand(
+      '/user-manager/session/print',
+      args: {
+        '.proplist': '.id,active',
+      },
+    );
+    return rows
+        .where((r) => (r['active'] ?? 'no') != 'yes')
+        .map((r) => r['.id'] ?? '')
+        .where((e) => e.isNotEmpty)
+        .toList();
+  }
+
+  Future<void> removeUMSessionsFast(List<String> ids) async {
+    await _sendCommand(
+      '/user-manager/session/remove',
+      args: {
+        'numbers': ids.join(','),
+      },
+    );
+  }
+
+  Future<void> addUMProfile(String name, String validity, String price) async {
     await _sendCommand('/user-manager/profile/add', args: {
       'name': name, 'validity': validity, 'price': price,
     });
   }
+
   Future<void> setUMProfile(String id, String validity, String price) async {
     await _sendCommand('/user-manager/profile/set', args: {
       '.id': id, 'validity': validity, 'price': price,
     });
   }
+
   Future<void> removeUMProfile(String id) async {
     await _sendCommand('/user-manager/profile/remove', args: {'.id': id});
   }
+
   Future<void> removeUMUser(String id) async {
     await _sendCommand('/user-manager/user/remove', args: {'.id': id});
   }
+
   Future<void> setUMUserDisabled(String id, bool disabled) async {
     await _sendCommand('/user-manager/user/set', args: {
       '.id': id, 'disabled': disabled ? 'yes' : 'no',
     });
   }
+
   Future<void> setUMUser(String id, String password, String comment) async {
     await _sendCommand('/user-manager/user/set', args: {
       '.id': id, 'password': password, 'comment': comment,
     });
   }
-  // =========================================================
-// [جديد] User Manager: Limitations + Bulk Create + Delete
-// =========================================================
 
-Future<List<Map<String, String>>> getUMLimitations() async {
-  return _sendCommand('/user-manager/limitation/print');
-}
-
-// قراءة الباقات + دمج بيانات الليميتاشن بها (الزمن + الحجم + السرعة)
-Future<List<Map<String, String>>> getUMProfilesWithLimitations() async {
-  final profiles = await getUMProfiles();
-  final limitations = await getUMLimitations();
-
-  final limByName = <String, Map<String, String>>{};
-  for (final l in limitations) {
-    final nm = l['name'] ?? '';
-    if (nm.isNotEmpty) limByName[nm] = l;
+  // User Manager: Limitations + Bulk Create + Delete
+  Future<List<Map<String, String>>> getUMLimitations() async {
+    return _sendCommand('/user-manager/limitation/print');
   }
 
-  final result = <Map<String, String>>[];
-  for (final p in profiles) {
-    final merged = Map<String, String>.from(p);
-    final limName = p['limitation'] ?? '';
-    if (limName.isNotEmpty) {
-      final lim = limByName[limName];
-      if (lim != null) {
-        merged['transfer-limit'] = lim['transfer-limit'] ?? '';
-        merged['uptime-limit'] = lim['uptime-limit'] ?? '';
-        merged['rate-limit'] = lim['rate-limit'] ?? '';
-      }
-    }
-    result.add(merged);
-  }
-  return result;
-}
+  // قراءة الباقات + دمج بيانات الليميتاشن بها (الزمن + الحجم + السرعة)
+  Future<List<Map<String, String>>> getUMProfilesWithLimitations() async {
+    final profiles = await getUMProfiles();
+    final limitations = await getUMLimitations();
 
-Future<int> createUMUsersBulk(
-  List<Map<String, String>> users,
-  void Function(int completed, int total, int failed)? onProgress, {
-  int batchSize = 50,
-}) async {
-  if (users.isEmpty) return 0;
-  if (batchSize < 1) batchSize = 50;
-
-  final job = _queue.then((_) async {
-    if ((_socket == null || !connected) &&
-        !_manualDisconnect &&
-        _lastHost != null &&
-        _lastUser != null &&
-        _lastPass != null) {
-      await _connectAndAuth(_lastHost!, _lastUser!, _lastPass!);
-    }
-    if (_socket == null || !connected) {
-      throw const MtException('Not connected');
+    final limByName = <String, Map<String, String>>{};
+    for (final l in limitations) {
+      final nm = l['name'] ?? '';
+      if (nm.isNotEmpty) limByName[nm] = l;
     }
 
-    int totalSuccess = 0;
-    int totalFailed = 0;
-    final total = users.length;
-
-    for (int start = 0; start < total; start += batchSize) {
-      final end = (start + batchSize).clamp(0, total);
-      final batch = users.sublist(start, end);
-
-      _batchSuccessCount = 0;
-      _batchFailedCount = 0;
-      _batchRemaining = batch.length * 2; // أمران لكل مستخدم
-      _batchCompleter = Completer<void>();
-
-      for (final u in batch) {
-        final profile = u['_profile'] ?? '';
-        final name = u['name'] ?? '';
-
-        // الأمر 1: إضافة المستخدم (باستخدام name الصحيح)
-        final wordsAdd = <String>['/user-manager/user/add'];
-        for (final e in u.entries) {
-          if (e.key.startsWith('_')) continue;
-          wordsAdd.add('=${e.key}=${e.value}');
+    final result = <Map<String, String>>[];
+    for (final p in profiles) {
+      final merged = Map<String, String>.from(p);
+      final limName = p['limitation'] ?? '';
+      if (limName.isNotEmpty) {
+        final lim = limByName[limName];
+        if (lim != null) {
+          merged['transfer-limit'] = lim['transfer-limit'] ?? '';
+          merged['uptime-limit'] = lim['uptime-limit'] ?? '';
+          merged['rate-limit'] = lim['rate-limit'] ?? '';
         }
-        final bufAdd = <int>[];
-        for (final w in wordsAdd) bufAdd.addAll(_encodeWord(w));
-        bufAdd.add(0);
-        _socket!.add(bufAdd);
+      }
+      result.add(merged);
+    }
+    return result;
+  }
 
-        // الأمر 2: ربط البروفايل (إن وُجد)
-        if (profile.isNotEmpty && name.isNotEmpty) {
-          final wordsProf = <String>['/user-manager/user-profile/add'];
-          wordsProf.add('=user=$name');
-          wordsProf.add('=profile=$profile');
-          final bufProf = <int>[];
-          for (final w in wordsProf) bufProf.addAll(_encodeWord(w));
-          bufProf.add(0);
-          _socket!.add(bufProf);
-        } else {
-          // لا يوجد بروفايل
-          _batchRemaining--;
-          _batchSuccessCount++;
-          if (_batchRemaining <= 0) {
-            final c = _batchCompleter;
-            _batchCompleter = null;
-            if (c != null && !c.isCompleted) c.complete();
+  Future<int> createUMUsersBulk(
+    List<Map<String, String>> users,
+    void Function(int completed, int total, int failed)? onProgress, {
+    int batchSize = 50,
+  }) async {
+    if (users.isEmpty) return 0;
+    if (batchSize < 1) batchSize = 50;
+
+    final job = _queue.then((_) async {
+      if ((_socket == null || !connected) &&
+          !_manualDisconnect &&
+          _lastHost != null &&
+          _lastUser != null &&
+          _lastPass != null) {
+        await _connectAndAuth(_lastHost!, _lastUser!, _lastPass!);
+      }
+      if (_socket == null || !connected) {
+        throw const MtException('Not connected');
+      }
+
+      int totalSuccess = 0;
+      int totalFailed = 0;
+      final total = users.length;
+
+      for (int start = 0; start < total; start += batchSize) {
+        final end = (start + batchSize).clamp(0, total);
+        final batch = users.sublist(start, end);
+
+        _batchSuccessCount = 0;
+        _batchFailedCount = 0;
+        _batchRemaining = batch.length * 2; // أمران لكل مستخدم
+        _batchCompleter = Completer<void>();
+
+        for (final u in batch) {
+          final profile = u['_profile'] ?? '';
+          final name = u['name'] ?? '';
+
+          // الأمر 1: إضافة المستخدم (باستخدام name الصحيح)
+          final wordsAdd = <String>['/user-manager/user/add'];
+          for (final e in u.entries) {
+            if (e.key.startsWith('_')) continue;
+            wordsAdd.add('=${e.key}=${e.value}');
+          }
+          final bufAdd = <int>[];
+          for (final w in wordsAdd) bufAdd.addAll(_encodeWord(w));
+          bufAdd.add(0);
+          _socket!.add(bufAdd);
+
+          // الأمر 2: ربط البروفايل (إن وُجد)
+          if (profile.isNotEmpty && name.isNotEmpty) {
+            final wordsProf = <String>['/user-manager/user-profile/add'];
+            wordsProf.add('=user=$name');
+            wordsProf.add('=profile=$profile');
+            final bufProf = <int>[];
+            for (final w in wordsProf) bufProf.addAll(_encodeWord(w));
+            bufProf.add(0);
+            _socket!.add(bufProf);
+          } else {
+            // لا يوجد بروفايل
+            _batchRemaining--;
+            _batchSuccessCount++;
+            if (_batchRemaining <= 0) {
+              final c = _batchCompleter;
+              _batchCompleter = null;
+              if (c != null && !c.isCompleted) c.complete();
+            }
           }
         }
-      }
-      await _socket!.flush();
+        await _socket!.flush();
 
+        try {
+          await _batchCompleter!.future.timeout(const Duration(seconds: 120));
+        } on TimeoutException {
+          _batchCompleter = null;
+          _batchRemaining = 0;
+          _dropSocketOnly();
+          throw const MtException('Batch timeout');
+        } catch (e) {
+          _batchCompleter = null;
+          _batchRemaining = 0;
+          if (e is MtException) rethrow;
+          throw MtException('Batch failed: $e');
+        }
+
+        totalSuccess += _batchSuccessCount ~/ 2;
+        totalFailed += _batchFailedCount;
+
+        onProgress?.call(totalSuccess, total, totalFailed);
+
+        if (end < total) {
+          await Future.delayed(const Duration(milliseconds: 5));
+        }
+      }
+
+      return totalSuccess;
+    });
+
+    _queue = job.then<void>((_) {}, onError: (Object e, StackTrace s) {});
+    return job;
+  }
+
+  // حذف مستخدمي UM بالأسماء (للسجل عند الحذف من الراوتر)
+  Future<int> deleteUMUsersByNames(List<String> usernames) async {
+    if (usernames.isEmpty) return 0;
+    final targetSet = usernames.toSet();
+    final allUsers = await getUMUsers();
+    final idsToDelete = <String>[];
+    for (final u in allUsers) {
+      final nm = u['username'] ?? u['name'] ?? '';
+      final id = u['.id'];
+      if (nm.isNotEmpty && id != null && targetSet.contains(nm)) {
+        idsToDelete.add(id);
+      }
+    }
+    int completed = 0;
+    for (final id in idsToDelete) {
       try {
-        await _batchCompleter!.future.timeout(const Duration(seconds: 120));
-      } on TimeoutException {
-        _batchCompleter = null;
-        _batchRemaining = 0;
-        _dropSocketOnly();
-        throw const MtException('Batch timeout');
-      } catch (e) {
-        _batchCompleter = null;
-        _batchRemaining = 0;
-        if (e is MtException) rethrow;
-        throw MtException('Batch failed: $e');
-      }
-
-      totalSuccess += _batchSuccessCount ~/ 2;
-      totalFailed += _batchFailedCount;
-
-      onProgress?.call(totalSuccess, total, totalFailed);
-
-      if (end < total) {
-        await Future.delayed(const Duration(milliseconds: 5));
-      }
+        await _sendCommand('/user-manager/user/remove', args: {'.id': id});
+        completed++;
+      } catch (_) {}
     }
-
-    return totalSuccess;
-  });
-
-  _queue = job.then<void>((_) {}, onError: (Object e, StackTrace s) {});
-  return job;
-}
-
-// حذف مستخدمي UM بالأسماء (للسجل عند الحذف من الراوتر)
-Future<int> deleteUMUsersByNames(List<String> usernames) async {
-  if (usernames.isEmpty) return 0;
-  final targetSet = usernames.toSet();
-  final allUsers = await getUMUsers();
-  final idsToDelete = <String>[];
-  for (final u in allUsers) {
-    final nm = u['username'] ?? u['name'] ?? '';
-    final id = u['.id'];
-    if (nm.isNotEmpty && id != null && targetSet.contains(nm)) {
-      idsToDelete.add(id);
-    }
+    return completed;
   }
-  int completed = 0;
-  for (final id in idsToDelete) {
-    try {
-      await _sendCommand('/user-manager/user/remove', args: {'.id': id});
-      completed++;
-    } catch (_) {}
-  }
-  return completed;
-}
 }
