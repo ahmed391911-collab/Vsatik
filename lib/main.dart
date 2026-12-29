@@ -137,7 +137,7 @@ class _LoginScreenState extends State<LoginScreen> {
               child: const Column(children: [
                 Text('VISATIK - فيساتيك', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: Colors.white)),
                 SizedBox(height: 8),
-                Text('Nyala - أحمد باده - V12.7', style: TextStyle(fontSize: 14, color: Colors.white70)),
+                Text(' أحمد باده - V12.7', style: TextStyle(fontSize: 14, color: Colors.white70)),
               ]),
             ),
             Padding(
@@ -509,6 +509,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               const SizedBox(height: 12),
                               if (_clockLoaded) _buildClockStrip(),
                               const SizedBox(height: 12),
+                              _buildActiveTile(),
+                              const SizedBox(height: 12),
                               Row(
                                 children: [
                                   Expanded(
@@ -530,33 +532,34 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                   ),
                                 ],
                               ),
-                             if (_selectedTab == 0) ...[
-  _menuItem('👥 المشتركين والباقات', 'إدارة الكروت والباقات', onTap: () {
-    Navigator.push(context, MaterialPageRoute(builder: (_) => const SubscribersScreen()));
-  }),
-  _menuItem('🎫 بطاقة واحدة', 'كرت واحد', onTap: () {
-    Navigator.push(context, MaterialPageRoute(builder: (_) => const SingleCardScreen()));
-  }),
-  _menuItem('⚡ طباعة سريعة', 'طباعة كروت PDF', onTap: () {
-    Navigator.push(context, MaterialPageRoute(builder: (_) => const BulkCreateScreen()));
-  }),
-  _menuItem('✨ طباعة متقدمة', 'طباعة احترافية بقوالب', isSpecial: true, onTap: () {
-    Navigator.push(context, MaterialPageRoute(builder: (_) => const AdvancedPrintScreen()));
-  }),
-  _menuItem('🔐 الصلاحيات', 'تفعيل الصلاحيات', onTap: () {
-    Navigator.push(context, MaterialPageRoute(builder: (_) => const PermissionsScreen()));
-  }),
-] else ...[
-  _menuItem('👥 الباقات والمشتركين', 'إدارة باقات ومشتركي RADIUS', onTap: () {
-    Navigator.push(context, MaterialPageRoute(builder: (_) => const UserManagerScreen()));
-  }),
-  _menuItem('✨ الطباعة المتقدمة', 'طباعة احترافية بقوالب', isSpecial: true, onTap: () {
-    Navigator.push(context, MaterialPageRoute(builder: (_) => const UmAdvancedPrintScreen()));
-  }),
-  _menuItem('🧹 مسح جلسات اليوزر مانيجر', 'مسح الجلسات المنتهية بس', onTap: () {
-    _clearExpiredWithProgress(context);
-  }),
-],
+                              const SizedBox(height: 8),
+                              if (_selectedTab == 0) ...[
+                                _menuItem('👥 المشتركين والباقات', 'إدارة الكروت والباقات', onTap: () {
+                                  Navigator.push(context, MaterialPageRoute(builder: (_) => const SubscribersScreen()));
+                                }),
+                                _menuItem('🎫 بطاقة واحدة', 'كرت واحد', onTap: () {
+                                  Navigator.push(context, MaterialPageRoute(builder: (_) => const SingleCardScreen()));
+                                }),
+                                _menuItem('⚡ طباعة سريعة', 'طباعة كروت PDF', onTap: () {
+                                  Navigator.push(context, MaterialPageRoute(builder: (_) => const BulkCreateScreen()));
+                                }),
+                                _menuItem('✨ طباعة متقدمة', 'طباعة احترافية بقوالب', isSpecial: true, onTap: () {
+                                  Navigator.push(context, MaterialPageRoute(builder: (_) => const AdvancedPrintScreen()));
+                                }),
+                                _menuItem('🔐 الصلاحيات', 'تفعيل الصلاحيات', onTap: () {
+                                  Navigator.push(context, MaterialPageRoute(builder: (_) => const PermissionsScreen()));
+                                }),
+                              ] else ...[
+                                _menuItem('👥 الباقات والمشتركين', 'إدارة باقات ومشتركي RADIUS', onTap: () {
+                                  Navigator.push(context, MaterialPageRoute(builder: (_) => const UserManagerScreen()));
+                                }),
+                                _menuItem('✨ الطباعة المتقدمة', 'طباعة احترافية بقوالب', isSpecial: true, onTap: () {
+                                  Navigator.push(context, MaterialPageRoute(builder: (_) => const UmAdvancedPrintScreen()));
+                                }),
+                                _menuItem('🧹 مسح جلسات اليوزر مانيجر', 'مسح الجلسات المنتهية بس', onTap: () {
+                                  _clearExpiredWithProgress(context);
+                                }),
+                              ],
                               const SizedBox(height: 20),
                               SizedBox(
                                 width: double.infinity,
@@ -621,6 +624,47 @@ class _DashboardScreenState extends State<DashboardScreen> {
           else
             const Icon(Icons.check_circle, size: 16, color: Colors.green),
         ],
+      ),
+    );
+  }
+
+  // ===== شريط المتصلين الآن =====
+  Widget _buildActiveTile() {
+    return GestureDetector(
+      onTap: () async {
+        await Navigator.push(context, MaterialPageRoute(builder: (_) => const ActiveUsersScreen()));
+        if (mounted) fetchData();
+      },
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: Colors.grey.shade300, width: 1),
+        ),
+        child: Row(children: [
+          const Icon(Icons.wifi, color: Color(0xFF6A4C93), size: 20),
+          const SizedBox(width: 8),
+          const Expanded(
+            child: Text(
+              'المتصلين الآن — Active',
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Colors.black87),
+            ),
+          ),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+            decoration: BoxDecoration(
+              color: const Color(0xFF6A4C93),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Text(
+              '${snapshot?.active ?? 0}',
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Colors.white),
+            ),
+          ),
+          const SizedBox(width: 6),
+          const Icon(Icons.arrow_back_ios, size: 14, color: Colors.black38),
+        ]),
       ),
     );
   }
@@ -1557,12 +1601,14 @@ class _BulkCreateScreenState extends State<BulkCreateScreen> {
   final codeLenCtrl = TextEditingController(text: '8');
   final passLenCtrl = TextEditingController(text: '6');
   final durationCtrl = TextEditingController(text: '5');
+  final validityCtrl = TextEditingController(text: '1');
   final sizeCtrl = TextEditingController(text: '2');
   final batchCtrl = TextEditingController(text: '1');
   final networkCtrl = TextEditingController(text: 'VISATIK NET');
 
   String profile = '';
   String durationUnit = 'h';
+  String validityUnit = 'd';
   String sizeUnit = 'G';
   String passwordMode = 'same';
   bool bindMac = false;
@@ -1577,7 +1623,6 @@ class _BulkCreateScreenState extends State<BulkCreateScreen> {
 
   static const _cardsKey = 'bulk_created_cards_v1';
 
-  // ===== إعدادات القالب (مفاتيح مستقلة للطباعة السريعة) =====
   static const _prefTplType = 'qp_tpl_type';
   static const _prefBuiltinIdx = 'qp_builtin_idx';
   static const _prefCustomSlot = 'qp_custom_slot';
@@ -1655,7 +1700,6 @@ class _BulkCreateScreenState extends State<BulkCreateScreen> {
     _loadQuickSettings();
   }
 
-  // ===== تحميل/حفظ إعدادات القالب =====
   Future<void> _loadQuickSettings() async {
     final prefs = await SharedPreferences.getInstance();
     final slots = prefs.getStringList(_prefCustomSlots);
@@ -1770,6 +1814,7 @@ class _BulkCreateScreenState extends State<BulkCreateScreen> {
     final codeLen = int.tryParse(codeLenCtrl.text.trim()) ?? 8;
     final passLen = int.tryParse(passLenCtrl.text.trim()) ?? 6;
     final durVal = int.tryParse(durationCtrl.text.trim()) ?? 0;
+    final valVal = int.tryParse(validityCtrl.text.trim()) ?? 0;
     final sizeVal = int.tryParse(sizeCtrl.text.trim()) ?? 0;
 
     setState(() {
@@ -1784,8 +1829,9 @@ class _BulkCreateScreenState extends State<BulkCreateScreen> {
       final codes = MtApi.instance.generateUniqueCodes(count, codeLen);
       final sizeBytes = sizeUnit == 'G' ? sizeVal * 1073741824 : sizeVal * 1048576;
       final uptimeStr = '${durVal}${durationUnit}';
+      final validityStr = valVal > 0 ? '${valVal}${validityUnit}' : uptimeStr;
       final macDomain = bindMac ? 'bind.vst' : 'nobind.vst';
-      final emailStr = '$uptimeStr.${sizeVal}${sizeUnit}@$macDomain';
+      final emailStr = '$validityStr.${sizeVal}${sizeUnit}@$macDomain';
       final commentBase = 'B:${batchCtrl.text}';
 
       final vouchers = <Map<String, String>>[];
@@ -1865,7 +1911,6 @@ class _BulkCreateScreenState extends State<BulkCreateScreen> {
     setState(() => createdCards.clear());
   }
 
-  // ✅ PDF: قالب + أبعاد + حجم خط + أبعاد خلية ثابتة (كرت واحد يظهر صغير)
   Future<Uint8List> _buildPdf(List<Map<String, String>> cards) async {
     pw.Font arabic;
     try {
@@ -1993,7 +2038,6 @@ class _BulkCreateScreenState extends State<BulkCreateScreen> {
     );
   }
 
-  // ===== نافذة إعدادات القالب =====
   void _openTemplateSettings() {
     showModalBottomSheet(
       context: context,
@@ -2363,6 +2407,7 @@ class _BulkCreateScreenState extends State<BulkCreateScreen> {
     codeLenCtrl.dispose();
     passLenCtrl.dispose();
     durationCtrl.dispose();
+    validityCtrl.dispose();
     sizeCtrl.dispose();
     batchCtrl.dispose();
     networkCtrl.dispose();
@@ -2410,132 +2455,7 @@ class _BulkCreateScreenState extends State<BulkCreateScreen> {
               Row(children: [
                 Expanded(child: TextField(controller: codeLenCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'طول الكود', filled: true, fillColor: Colors.white), enabled: !generating)),
                 const SizedBox(width: 8),
-                Expanded(child: TextField(controller: passLenCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'طول الباسورد', filled: true, fillColor: Colors.white), enabled: !generating)),
-              ]),
-              const SizedBox(height: 8),
-              Row(children: [
-                Expanded(child: TextField(controller: durationCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'المدة', filled: true, fillColor: Colors.white), enabled: !generating)),
-                const SizedBox(width: 8),
-                Expanded(child: DropdownButtonFormField<String>(
-                  value: durationUnit,
-                  decoration: const InputDecoration(labelText: 'الوحدة', filled: true, fillColor: Colors.white),
-                  items: const [DropdownMenuItem(value: 'h', child: Text('ساعة')), DropdownMenuItem(value: 'd', child: Text('يوم'))],
-                  onChanged: generating ? null : (v) => setState(() => durationUnit = v ?? 'h'),
-                )),
-              ]),
-              const SizedBox(height: 8),
-              Row(children: [
-                Expanded(child: TextField(controller: sizeCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'الحجم', filled: true, fillColor: Colors.white), enabled: !generating)),
-                const SizedBox(width: 8),
-                Expanded(child: DropdownButtonFormField<String>(
-                  value: sizeUnit,
-                  decoration: const InputDecoration(labelText: 'الوحدة', filled: true, fillColor: Colors.white),
-                  items: const [DropdownMenuItem(value: 'G', child: Text('جيجا')), DropdownMenuItem(value: 'M', child: Text('ميجا'))],
-                  onChanged: generating ? null : (v) => setState(() => sizeUnit = v ?? 'G'),
-                )),
-              ]),
-              const SizedBox(height: 8),
-              DropdownButtonFormField<String>(
-                value: passwordMode,
-                decoration: const InputDecoration(labelText: 'كلمة المرور', filled: true, fillColor: Colors.white),
-                items: const [
-                  DropdownMenuItem(value: 'same', child: Text('نفس الكود')),
-                  DropdownMenuItem(value: 'random', child: Text('عشوائية')),
-                  DropdownMenuItem(value: 'empty', child: Text('فارغة')),
-                ],
-                onChanged: generating ? null : (v) => setState(() => passwordMode = v ?? 'same'),
-              ),
-              const SizedBox(height: 10),
-              GestureDetector(
-                onTap: generating ? null : () => setState(() => bindMac = !bindMac),
-                child: Container(
-                  margin: const EdgeInsets.only(bottom: 8),
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                  decoration: BoxDecoration(
-                    color: bindMac ? const Color(0xFFE8F5E9) : const Color(0xFFFFF8E1),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color: bindMac ? const Color(0xFF2E9E5B) : const Color(0xFFE6B800),
-                      width: 1.5,
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Row(
-                        children: [
-                          Icon(bindMac ? Icons.lock : Icons.lock_open,
-                              color: bindMac ? const Color(0xFF2E9E5B) : Colors.orange.shade800),
-                          const SizedBox(width: 8),
-                          Text(
-                            bindMac ? 'ربط بأول ماك - مفعل (bind.vst)' : 'ربط بأول ماك - عدم الربط (nobind.vst)',
-                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                          ),
-                        ],
-                      ),
-                      Container(
-                        width: 28, height: 28,
-                        decoration: BoxDecoration(
-                          color: bindMac ? const Color(0xFF2E9E5B) : Colors.white,
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: Colors.grey.shade400),
-                        ),
-                        child: Icon(Icons.check, size: 18, color: bindMac ? Colors.white : Colors.transparent),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              if (generating) ...[
-                LinearProgressIndicator(value: total > 0 ? completed / total : null),
-                const SizedBox(height: 10),
-                Center(child: Text(status, style: const TextStyle(fontWeight: FontWeight.bold))),
-              ] else ...[
-                ElevatedButton(
-                  onPressed: _create,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF2e9e5b),
-                    foregroundColor: Colors.white,
-                    minimumSize: const Size(double.infinity, 55),
-                  ),
-                  child: const Text('إنشاء الكروت', style: TextStyle(fontSize: 18)),
-                ),
-                if (status.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 12),
-                    child: Center(child: Text(status, style: const TextStyle(color: Colors.orange))),
-                  ),
-              ],
-              if (createdCards.isNotEmpty) ...[
-                const Divider(height: 30),
-                Text('لديك ${createdCards.length} كرت محفوظ', textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.bold)),
-                ElevatedButton.icon(
-                  onPressed: generating ? null : _exportPdf,
-                  icon: const Icon(Icons.picture_as_pdf),
-                  label: const Text('تصدير PDF'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.red.shade700,
-                    foregroundColor: Colors.white,
-                    minimumSize: const Size(double.infinity, 55),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                OutlinedButton.icon(
-                  onPressed: generating ? null : _clearCards,
-                  icon: const Icon(Icons.delete_outline),
-                  label: const Text('مسح السجل المحلي'),
-                ),
-              ],
-            ],
-            const SizedBox(height: 14),
-            _buildSettingsCard(),
-          ],
-        ),
-      ),
-    );
-  }
-}
+                Expanded(child: TextField(controller: passLenCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'طول الباسورد
 // ==========================================
 // نماذج القوالب والملفات
 // ==========================================
@@ -2610,6 +2530,7 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
   final codeLenCtrl = TextEditingController(text: '8');
   final passLenCtrl = TextEditingController(text: '6');
   final durationCtrl = TextEditingController(text: '8');
+  final validityCtrl = TextEditingController(text: '1');
   final sizeCtrl = TextEditingController(text: '2');
   final batchCtrl = TextEditingController(text: '1');
   final prefixCtrl = TextEditingController(text: '');
@@ -2623,6 +2544,7 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
 
   String profile = '';
   String durationUnit = 'h';
+  String validityUnit = 'd';
   String sizeUnit = 'G';
   String passwordMode = 'none';
   bool bindMac = false;
@@ -2860,6 +2782,7 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
         if (data['codeLen'] != null) codeLenCtrl.text = data['codeLen'].toString();
         if (data['passLen'] != null) passLenCtrl.text = data['passLen'].toString();
         if (data['duration'] != null) durationCtrl.text = data['duration'].toString();
+        if (data['validity'] != null) validityCtrl.text = data['validity'].toString();
         if (data['size'] != null) sizeCtrl.text = data['size'].toString();
         if (data['prefix'] != null) prefixCtrl.text = data['prefix'].toString();
         if (data['cols'] != null) colsCtrl.text = data['cols'].toString();
@@ -2873,6 +2796,7 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
           if (profiles.any((p) => p['name'] == saved)) profile = saved;
         }
         if (data['durationUnit'] != null) durationUnit = data['durationUnit'].toString();
+        if (data['validityUnit'] != null) validityUnit = data['validityUnit'].toString();
         if (data['sizeUnit'] != null) sizeUnit = data['sizeUnit'].toString();
         if (data['passwordMode'] != null) passwordMode = data['passwordMode'].toString();
         if (data['bindMac'] != null) bindMac = data['bindMac'] == true;
@@ -2902,6 +2826,7 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
       'codeLen': codeLenCtrl.text,
       'passLen': passLenCtrl.text,
       'duration': durationCtrl.text,
+      'validity': validityCtrl.text,
       'size': sizeCtrl.text,
       'prefix': prefixCtrl.text,
       'cols': colsCtrl.text,
@@ -2912,6 +2837,7 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
       'note': noteCtrl.text,
       'profile': profile,
       'durationUnit': durationUnit,
+      'validityUnit': validityUnit,
       'sizeUnit': sizeUnit,
       'passwordMode': passwordMode,
       'bindMac': bindMac,
@@ -3027,13 +2953,14 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
       final rawCodes = MtApi.instance.generateUniqueCodes(count, codeLen);
       final List<Map<String, String>> generatedCards = [];
 
-      final durVal = int.tryParse(durationCtrl.text.trim()) ?? 0;
-      final sizeVal = int.tryParse(sizeCtrl.text.trim()) ?? 0;
-      final sizeBytes = sizeUnit == 'G' ? sizeVal * 1073741824 : sizeVal * 1048576;
-      final uptime = durVal > 0 ? '$durVal$durationUnit' : '0s';
-
+     final valVal = int.tryParse(durationCtrl.text.trim()) ?? 0;
+        final durVal = int.tryParse(validityCtrl.text.trim()) ?? 0;
+        final sizeVal = int.tryParse(sizeCtrl.text.trim()) ?? 0;
+        final sizeBytes = sizeUnit == 'G' ? sizeVal * 1073741824 : sizeVal * 1048576;
+        final validityStr = valVal > 0 ? '$valVal$durationUnit' : '0s';
+        final uptime = durVal > 0 ? '$durVal$validityUnit' : '0s';
       final macDomain = bindMac ? 'bind.vst' : 'nobind.vst';
-      final email = '$uptime.${sizeVal}${sizeUnit}@$macDomain';
+      final email = '$validityStr.${sizeVal}${sizeUnit}@$macDomain';
 
       final vouchers = <Map<String, String>>[];
       for (final raw in rawCodes) {
@@ -3278,6 +3205,8 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
       }
 
       final bytes = await pdf.save();
+      final codes = generatedCards.map((e) => e
+            final bytes = await pdf.save();
       final codes = generatedCards.map((e) => e['code']!).toList();
 
       final savedBatch = await _savePdfToHistory(
@@ -3677,7 +3606,8 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
   void dispose() {
     _saveState();
     networkCtrl.dispose(); countCtrl.dispose(); codeLenCtrl.dispose();
-    passLenCtrl.dispose(); durationCtrl.dispose(); sizeCtrl.dispose();
+    passLenCtrl.dispose(); durationCtrl.dispose(); validityCtrl.dispose();
+    sizeCtrl.dispose();
     batchCtrl.dispose(); prefixCtrl.dispose(); colsCtrl.dispose(); rowsCtrl.dispose();
     pdfDurationCtrl.dispose(); pdfSizeCtrl.dispose(); priceCtrl.dispose(); noteCtrl.dispose();
     super.dispose();
@@ -3700,7 +3630,8 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
   Widget build(BuildContext context) {
     if (loading) return const Scaffold(body: Center(child: CircularProgressIndicator()));
 
-    final durLabel = durationUnit == 'h' ? 'ساعة' : 'يوم';
+    final durLabel = validityUnit == 'h' ? 'ساعة' : 'يوم';
+    final valLabel = durationUnit == 'h' ? 'ساعة' : 'يوم';
     final sizeLabel = sizeUnit == 'G' ? 'جيجا' : 'ميجا';
 
     final int cols = (int.tryParse(colsCtrl.text.trim()) ?? 4).clamp(1, 10);
@@ -3947,8 +3878,9 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
                 style: const TextStyle(fontWeight: FontWeight.bold),
               ),
             ),
+            // ===== الصلاحية (existing — goes to email) =====
             _visatikRow(
-              label: 'الصلاحية',
+              label: 'الصلاحية (exp - email)',
               child: Row(
                 children: [
                   Expanded(
@@ -3956,7 +3888,6 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
                       controller: durationCtrl,
                       textAlign: TextAlign.center,
                       keyboardType: TextInputType.number,
-                      onChanged: (_) => setState(() { _syncPdfDuration(); }),
                       decoration: const InputDecoration(border: InputBorder.none, isDense: true),
                       style: const TextStyle(fontWeight: FontWeight.bold),
                     ),
@@ -3972,8 +3903,43 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
                           DropdownMenuItem(value: 'd', child: Center(child: Text('يوم', style: TextStyle(fontWeight: FontWeight.bold)))),
                         ],
                         onChanged: (v) {
+                          setState(() => durationUnit = v ?? 'd');
+                          _saveState();
+                        },
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            // ===== المدة (new — goes to limit-uptime) =====
+            _visatikRow(
+              label: 'المدة (limit-uptime)',
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: validityCtrl,
+                      textAlign: TextAlign.center,
+                      keyboardType: TextInputType.number,
+                      onChanged: (_) => setState(() { _syncPdfDuration(); }),
+                      decoration: const InputDecoration(border: InputBorder.none, isDense: true),
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                  Container(width: 1, height: 24, color: Colors.grey.shade300),
+                  Expanded(
+                    child: DropdownButtonHideUnderline(
+                      child: DropdownButton<String>(
+                        value: validityUnit,
+                        isExpanded: true,
+                        items: const [
+                          DropdownMenuItem(value: 'h', child: Center(child: Text('ساعة', style: TextStyle(fontWeight: FontWeight.bold)))),
+                          DropdownMenuItem(value: 'd', child: Center(child: Text('يوم', style: TextStyle(fontWeight: FontWeight.bold)))),
+                        ],
+                        onChanged: (v) {
                           setState(() {
-                            durationUnit = v ?? 'h';
+                            validityUnit = v ?? 'h';
                             _syncPdfDuration();
                           });
                           _saveState();
@@ -5079,285 +5045,6 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
   }
 }
 
-// ==========================================
-// شاشة إنشاء كرت واحد
-// ==========================================
-class SingleCardScreen extends StatefulWidget {
-  const SingleCardScreen({super.key});
-  @override
-  State<SingleCardScreen> createState() => _SingleCardScreenState();
-}
-
-class _SingleCardScreenState extends State<SingleCardScreen> {
-  final networkCtrl = TextEditingController(text: 'VISATIK NET');
-  final codeLenCtrl = TextEditingController(text: '8');
-  final passLenCtrl = TextEditingController(text: '6');
-  final durationCtrl = TextEditingController(text: '8');
-  final sizeCtrl = TextEditingController(text: '2');
-  final batchCtrl = TextEditingController(text: '1');
-  final prefixCtrl = TextEditingController(text: '');
-
-  String profile = '';
-  String durationUnit = 'h';
-  String sizeUnit = 'G';
-  String passwordMode = 'same';
-  bool bindMac = false;
-
-  List<Map<String, String>> profiles = [];
-  bool loading = true;
-  bool busy = false;
-  String status = '';
-
-  @override
-  void initState() {
-    super.initState();
-    _loadProfiles();
-  }
-
-  Future<void> _loadProfiles() async {
-    try {
-      final p = await MtApi.instance.getProfiles();
-      if (mounted) {
-        setState(() {
-          profiles = p;
-          if (p.isNotEmpty) profile = p.first['name'] ?? '';
-          loading = false;
-        });
-      }
-    } catch (e) {
-      if (mounted) setState(() { loading = false; status = 'فشل: $e'; });
-    }
-  }
-
-  String _randomDigits(int len) {
-    final rnd = Random.secure();
-    String s = '';
-    for (int i = 0; i < len; i++) { s += rnd.nextInt(10).toString(); }
-    return s;
-  }
-
-  Future<void> _create() async {
-    if (busy) return;
-    if (profile.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('اختر باقة')));
-      return;
-    }
-    final networkName = networkCtrl.text.trim();
-    if (networkName.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('اكتب اسم الشبكة')));
-      return;
-    }
-    final codeLen = (int.tryParse(codeLenCtrl.text.trim()) ?? 8).clamp(4, 24);
-    final passLen = (int.tryParse(passLenCtrl.text.trim()) ?? 6).clamp(4, 24);
-    final durVal = int.tryParse(durationCtrl.text.trim()) ?? 0;
-    final sizeVal = int.tryParse(sizeCtrl.text.trim()) ?? 0;
-    final prefix = prefixCtrl.text.trim();
-
-    setState(() { busy = true; status = 'جاري إنشاء الكرت...'; });
-
-    try {
-      await MtApi.instance.refreshKnownCodes();
-      final raw = MtApi.instance.generateUniqueCodes(1, codeLen).first;
-      final code = '$prefix$raw';
-
-      String pass = '';
-      if (passwordMode == 'same') pass = code;
-      else if (passwordMode == 'different') pass = _randomDigits(passLen);
-
-      final sizeBytes = sizeUnit == 'G' ? sizeVal * 1073741824 : sizeVal * 1048576;
-      final uptime = durVal > 0 ? '$durVal$durationUnit' : '0s';
-      final macDomain = bindMac ? 'bind.vst' : 'nobind.vst';
-      final email = '$uptime.${sizeVal}${sizeUnit}@$macDomain';
-
-      final voucher = <String, String>{
-        'name': code,
-        'password': pass,
-        'profile': profile,
-        'email': email,
-        'comment': 'B:${batchCtrl.text}',
-        if (durVal > 0) 'limit-uptime': uptime,
-        if (sizeBytes > 0) 'limit-bytes-total': sizeBytes.toString(),
-      };
-
-      final created = await MtApi.instance.createVouchersBulk([voucher], (c, t, f) {});
-      if (created < 1) {
-        throw const MtException('فشل إنشاء الكرت في الراوتر');
-      }
-
-      if (!mounted) return;
-      setState(() { busy = false; status = ''; });
-
-      final cardData = <String, String>{
-        'code': code,
-        'password': pass,
-        'network': networkName,
-        'duration': durVal > 0 ? '$durVal $durationUnit' : 'مفتوح',
-        'size': sizeVal > 0 ? '$sizeVal $sizeUnit' : 'مفتوح',
-        'profile': profile,
-        'bindMac': bindMac ? '1' : '0',
-      };
-
-      Navigator.push(context, MaterialPageRoute(
-        builder: (_) => SingleCardViewScreen(card: cardData),
-      ));
-    } catch (e) {
-      if (mounted) setState(() { busy = false; status = 'خطأ: $e'; });
-    }
-  }
-
-  @override
-  void dispose() {
-    networkCtrl.dispose();
-    codeLenCtrl.dispose();
-    passLenCtrl.dispose();
-    durationCtrl.dispose();
-    sizeCtrl.dispose();
-    batchCtrl.dispose();
-    prefixCtrl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (loading) return const Scaffold(body: Center(child: CircularProgressIndicator()));
-
-    return Directionality(
-      textDirection: TextDirection.rtl,
-      child: Scaffold(
-        backgroundColor: const Color(0xFFF5F5F0),
-        appBar: AppBar(
-          title: const Text('إنشاء كرت واحد', style: TextStyle(color: Colors.white)),
-          backgroundColor: const Color(0xFF6A4C93),
-          iconTheme: const IconThemeData(color: Colors.white),
-        ),
-        body: ListView(
-          padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + MediaQuery.of(context).padding.bottom),
-          children: [
-            if (profiles.isEmpty)
-              const Text('لا توجد باقات', style: TextStyle(color: Colors.red))
-            else ...[
-              TextField(
-                controller: networkCtrl,
-                decoration: const InputDecoration(labelText: 'اسم الشبكة', filled: true, fillColor: Colors.white),
-                enabled: !busy,
-              ),
-              const SizedBox(height: 8),
-              DropdownButtonFormField<String>(
-                value: profile.isEmpty ? null : profile,
-                decoration: const InputDecoration(labelText: 'الباقة', filled: true, fillColor: Colors.white),
-                items: profiles.map((p) => DropdownMenuItem(value: p['name'], child: Text(p['name'] ?? ''))).toList(),
-                onChanged: busy ? null : (v) => setState(() => profile = v ?? ''),
-              ),
-              const SizedBox(height: 8),
-              Row(children: [
-                Expanded(child: TextField(controller: codeLenCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'طول الكود', filled: true, fillColor: Colors.white), enabled: !busy)),
-                const SizedBox(width: 8),
-                Expanded(child: TextField(controller: prefixCtrl, decoration: const InputDecoration(labelText: 'بادئة الكرت', filled: true, fillColor: Colors.white), enabled: !busy)),
-              ]),
-              const SizedBox(height: 8),
-              DropdownButtonFormField<String>(
-                value: passwordMode,
-                decoration: const InputDecoration(labelText: 'كلمة المرور', filled: true, fillColor: Colors.white),
-                items: const [
-                  DropdownMenuItem(value: 'same', child: Text('نفس الكود')),
-                  DropdownMenuItem(value: 'different', child: Text('عشوائية (مختلفة)')),
-                  DropdownMenuItem(value: 'none', child: Text('بدون كلمة مرور')),
-                ],
-                onChanged: busy ? null : (v) => setState(() => passwordMode = v ?? 'same'),
-              ),
-              if (passwordMode == 'different') ...[
-                const SizedBox(height: 8),
-                TextField(controller: passLenCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'طول كلمة المرور', filled: true, fillColor: Colors.white), enabled: !busy),
-              ],
-              const SizedBox(height: 8),
-              Row(children: [
-                Expanded(child: TextField(controller: durationCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'المدة', filled: true, fillColor: Colors.white), enabled: !busy)),
-                const SizedBox(width: 8),
-                Expanded(child: DropdownButtonFormField<String>(
-                  value: durationUnit,
-                  decoration: const InputDecoration(labelText: 'الوحدة', filled: true, fillColor: Colors.white),
-                  items: const [DropdownMenuItem(value: 'h', child: Text('ساعة')), DropdownMenuItem(value: 'd', child: Text('يوم'))],
-                  onChanged: busy ? null : (v) => setState(() => durationUnit = v ?? 'h'),
-                )),
-              ]),
-              const SizedBox(height: 8),
-              Row(children: [
-                Expanded(child: TextField(controller: sizeCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'الحجم', filled: true, fillColor: Colors.white), enabled: !busy)),
-                const SizedBox(width: 8),
-                Expanded(child: DropdownButtonFormField<String>(
-                  value: sizeUnit,
-                  decoration: const InputDecoration(labelText: 'الوحدة', filled: true, fillColor: Colors.white),
-                  items: const [DropdownMenuItem(value: 'G', child: Text('جيجا')), DropdownMenuItem(value: 'M', child: Text('ميجا'))],
-                  onChanged: busy ? null : (v) => setState(() => sizeUnit = v ?? 'G'),
-                )),
-              ]),
-              const SizedBox(height: 8),
-              TextField(controller: batchCtrl, decoration: const InputDecoration(labelText: 'رقم الطبعة', filled: true, fillColor: Colors.white), enabled: !busy),
-              const SizedBox(height: 10),
-              GestureDetector(
-                onTap: busy ? null : () => setState(() => bindMac = !bindMac),
-                child: Container(
-                  margin: const EdgeInsets.only(bottom: 8),
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                  decoration: BoxDecoration(
-                    color: bindMac ? const Color(0xFFE8F5E9) : const Color(0xFFFFF8E1),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color: bindMac ? const Color(0xFF2E9E5B) : const Color(0xFFE6B800),
-                      width: 1.5,
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Row(
-                        children: [
-                          Icon(bindMac ? Icons.lock : Icons.lock_open,
-                              color: bindMac ? const Color(0xFF2E9E5B) : Colors.orange.shade800),
-                          const SizedBox(width: 8),
-                          Text(
-                            bindMac ? 'ربط بأول ماك - مفعل (bind.vst)' : 'ربط بأول ماك - عدم الربط (nobind.vst)',
-                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                          ),
-                        ],
-                      ),
-                      Container(
-                        width: 28, height: 28,
-                        decoration: BoxDecoration(
-                          color: bindMac ? const Color(0xFF2E9E5B) : Colors.white,
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: Colors.grey.shade400),
-                        ),
-                        child: Icon(Icons.check, size: 18, color: bindMac ? Colors.white : Colors.transparent),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 14),
-              ElevatedButton(
-                onPressed: busy ? null : _create,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF2e9e5b),
-                  foregroundColor: Colors.white,
-                  minimumSize: const Size(double.infinity, 55),
-                ),
-                child: busy
-                    ? const CircularProgressIndicator(color: Colors.white)
-                    : const Text('إنشاء الكرت', style: TextStyle(fontSize: 18)),
-              ),
-              if (status.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: 12),
-                  child: Center(child: Text(status, style: const TextStyle(color: Colors.orange))),
-                ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-}
 
 // ==========================================
 // شاشة عرض الكرت الطولي + مشاركة كصورة
@@ -7817,4 +7504,210 @@ Future<void> _clearExpiredWithProgress(BuildContext context) async {
       },
     ),
   );
+}
+// ==========================================
+// شاشة المتصلين الآن (Hotspot + UM)
+// ==========================================
+class ActiveUsersScreen extends StatefulWidget {
+  const ActiveUsersScreen({super.key});
+  @override
+  State<ActiveUsersScreen> createState() => _ActiveUsersScreenState();
+}
+
+class _ActiveUsersScreenState extends State<ActiveUsersScreen> {
+  List<Map<String, String>> activeHotspot = [];
+  List<Map<String, String>> activeUM = [];
+  Map<String, Map<String, String>> hotspotUsersMap = {};
+  bool loading = true;
+  String error = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      loading = true;
+      error = '';
+    });
+    try {
+      final active = await MtApi.instance.getActiveUsersFull();
+      final users = await MtApi.instance.getUsers();
+      List<Map<String, String>> um = [];
+      try {
+        um = await MtApi.instance.getUMSessions();
+      } catch (_) {}
+      final map = <String, Map<String, String>>{};
+      for (final u in users) {
+        final nm = (u['name'] ?? '').toLowerCase();
+        if (nm.isNotEmpty) map[nm] = u;
+      }
+      if (mounted) {
+        setState(() {
+          activeHotspot = active;
+          hotspotUsersMap = map;
+          activeUM = um;
+          loading = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          error = '$e';
+          loading = false;
+        });
+      }
+    }
+  }
+
+  String _formatRemaining(Map<String, String> a, {required bool isUM}) {
+    if (isUM) return a['uptime'] ?? '—';
+    final nm = (a['user'] ?? '').toLowerCase();
+    final u = hotspotUsersMap[nm];
+    if (u == null) return '—';
+    final c = u['comment'] ?? '';
+    final idx = c.indexOf('exp=');
+    if (idx >= 0) {
+      final endIdx = c.indexOf(' |', idx);
+      final s = c.substring(idx + 4, endIdx > 0 ? endIdx : c.length).trim();
+      try {
+        final exp = DateTime.parse(s);
+        final diff = exp.difference(DateTime.now());
+        if (diff.isNegative) return 'انتهى';
+        if (diff.inDays > 0) return '${diff.inDays} يوم ${diff.inHours % 24} ساعة';
+        if (diff.inHours > 0) return '${diff.inHours} ساعة ${diff.inMinutes % 60} د';
+        return '${diff.inMinutes} دقيقة';
+      } catch (_) {}
+    }
+    final lu = u['limit-uptime'] ?? '';
+    if (lu.isEmpty || lu == '0s') return 'مفتوح';
+    return lu;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final total = activeHotspot.length + activeUM.length;
+
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Scaffold(
+        backgroundColor: const Color(0xFFF5F5F0),
+        appBar: AppBar(
+          title: Text(
+            'المتصلين الآن ($total)',
+            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+          ),
+          backgroundColor: const Color(0xFF6A4C93),
+          iconTheme: const IconThemeData(color: Colors.white),
+          actions: [
+            IconButton(
+              icon: const Icon(Icons.refresh, color: Colors.white),
+              onPressed: loading ? null : _load,
+            ),
+          ],
+        ),
+        body: loading
+            ? const Center(child: CircularProgressIndicator())
+            : error.isNotEmpty
+                ? Center(child: Text('فشل: $error', style: const TextStyle(color: Colors.red)))
+                : ListView(
+                    padding: EdgeInsets.fromLTRB(8, 8, 8, 8 + MediaQuery.of(context).padding.bottom),
+                    children: [
+                      if (activeHotspot.isNotEmpty) ...[
+                        _sectionTitle('Hotspot', activeHotspot.length, Colors.blue),
+                        ...activeHotspot.map((a) => _card(a, isUM: false)),
+                      ],
+                      if (activeUM.isNotEmpty) ...[
+                        _sectionTitle('User Manager', activeUM.length, Colors.purple),
+                        ...activeUM.map((a) => _card(a, isUM: true)),
+                      ],
+                      if (activeHotspot.isEmpty && activeUM.isEmpty)
+                        const Padding(
+                          padding: EdgeInsets.all(40),
+                          child: Center(child: Text('لا يوجد متصلين', style: TextStyle(color: Colors.black54))),
+                        ),
+                    ],
+                  ),
+      ),
+    );
+  }
+
+  Widget _sectionTitle(String title, int count, Color color) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(children: [
+        Container(width: 4, height: 18, color: color),
+        const SizedBox(width: 8),
+        Text('$title ($count)',
+            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: color)),
+      ]),
+    );
+  }
+
+  Widget _card(Map<String, String> a, {required bool isUM}) {
+    final user = isUM ? (a['user'] ?? a['username'] ?? '—') : (a['user'] ?? '—');
+    final addr = a['address'] ?? '—';
+    final uptime = a['uptime'] ?? '—';
+    final bIn = int.tryParse(a['bytes-in'] ?? '0') ?? 0;
+    final bOut = int.tryParse(a['bytes-out'] ?? '0') ?? 0;
+    final used = '${((bIn + bOut) / 1048576).toStringAsFixed(1)} ميجا';
+    final nm = user.toLowerCase();
+    final profile = isUM ? (a['profile'] ?? '—') : (hotspotUsersMap[nm]?['profile'] ?? '—');
+    final remaining = _formatRemaining(a, isUM: isUM);
+
+    return Card(
+      color: Colors.white,
+      margin: const EdgeInsets.only(bottom: 8),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(children: [
+              Icon(Icons.wifi, color: isUM ? Colors.purple : Colors.green, size: 22),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(user,
+                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: isUM ? Colors.purple : Colors.blue,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  isUM ? 'UM' : 'Hotspot',
+                  style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold),
+                ),
+              ),
+            ]),
+            const Divider(height: 16),
+            _infoRow('IP', addr),
+            _infoRow('الباقة', profile),
+            _infoRow('متصل منذ', uptime),
+            _infoRow('متبقٍ', remaining),
+            _infoRow('مستهلك', used),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _infoRow(String label, String value) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 2),
+        child: Row(children: [
+          SizedBox(
+            width: 80,
+            child: Text(label,
+                style: const TextStyle(fontSize: 12, color: Colors.black54, fontWeight: FontWeight.w600)),
+          ),
+          Expanded(
+            child: Text(value,
+                style: const TextStyle(fontSize: 13, color: Colors.black87, fontWeight: FontWeight.bold)),
+          ),
+        ]),
+      );
 }
