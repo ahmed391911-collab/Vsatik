@@ -2784,9 +2784,8 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
         );
       }
 
+    
       final bytes = await pdf.save();
-      final codes = generatedCards.map((e) => e
-            final bytes = await pdf.save();
       final codes = generatedCards.map((e) => e['code']!).toList();
 
       final savedBatch = await _savePdfToHistory(
