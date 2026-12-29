@@ -4349,6 +4349,302 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
   }
 }
 // ==========================================
+// شاشة إنشاء كرت واحد
+// ==========================================
+class SingleCardScreen extends StatefulWidget {
+  const SingleCardScreen({super.key});
+  @override
+  State<SingleCardScreen> createState() => _SingleCardScreenState();
+}
+
+class _SingleCardScreenState extends State<SingleCardScreen> {
+  final networkCtrl = TextEditingController(text: 'VISATIK NET');
+  final codeLenCtrl = TextEditingController(text: '8');
+  final passLenCtrl = TextEditingController(text: '6');
+  final durationCtrl = TextEditingController(text: '8');
+  final validityCtrl = TextEditingController(text: '1');
+  final sizeCtrl = TextEditingController(text: '2');
+  final batchCtrl = TextEditingController(text: '1');
+  final prefixCtrl = TextEditingController(text: '');
+
+  String profile = '';
+  String durationUnit = 'h';
+  String validityUnit = 'd';
+  String sizeUnit = 'G';
+  String passwordMode = 'same';
+  bool bindMac = false;
+
+  List<Map<String, String>> profiles = [];
+  bool loading = true;
+  bool busy = false;
+  String status = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _loadProfiles();
+  }
+
+  Future<void> _loadProfiles() async {
+    try {
+      final p = await MtApi.instance.getProfiles();
+      if (mounted) {
+        setState(() {
+          profiles = p;
+          if (p.isNotEmpty) profile = p.first['name'] ?? '';
+          loading = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() { loading = false; status = 'فشل: $e'; });
+    }
+  }
+
+  String _randomDigits(int len) {
+    final rnd = Random.secure();
+    String s = '';
+    for (int i = 0; i < len; i++) { s += rnd.nextInt(10).toString(); }
+    return s;
+  }
+
+  Future<void> _create() async {
+    if (busy) return;
+    if (profile.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('اختر باقة')));
+      return;
+    }
+    final networkName = networkCtrl.text.trim();
+    if (networkName.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('اكتب اسم الشبكة')));
+      return;
+    }
+    final codeLen = (int.tryParse(codeLenCtrl.text.trim()) ?? 8).clamp(4, 24);
+    final passLen = (int.tryParse(passLenCtrl.text.trim()) ?? 6).clamp(4, 24);
+    final durVal = int.tryParse(durationCtrl.text.trim()) ?? 0;
+    final valVal = int.tryParse(validityCtrl.text.trim()) ?? 0;
+    final sizeVal = int.tryParse(sizeCtrl.text.trim()) ?? 0;
+    final prefix = prefixCtrl.text.trim();
+
+    setState(() { busy = true; status = 'جاري إنشاء الكرت...'; });
+
+    try {
+      await MtApi.instance.refreshKnownCodes();
+      final raw = MtApi.instance.generateUniqueCodes(1, codeLen).first;
+      final code = '$prefix$raw';
+
+      String pass = '';
+      if (passwordMode == 'same') pass = code;
+      else if (passwordMode == 'different') pass = _randomDigits(passLen);
+
+      final sizeBytes = sizeUnit == 'G' ? sizeVal * 1073741824 : sizeVal * 1048576;
+      final uptime = durVal > 0 ? '$durVal$durationUnit' : '0s';
+      final validityStr = valVal > 0 ? '$valVal$validityUnit' : uptime;
+      final macDomain = bindMac ? 'bind.vst' : 'nobind.vst';
+      final email = '$validityStr.${sizeVal}${sizeUnit}@$macDomain';
+
+      final voucher = <String, String>{
+        'name': code,
+        'password': pass,
+        'profile': profile,
+        'email': email,
+        'comment': 'B:${batchCtrl.text}',
+        if (durVal > 0) 'limit-uptime': uptime,
+        if (sizeBytes > 0) 'limit-bytes-total': sizeBytes.toString(),
+      };
+
+      final created = await MtApi.instance.createVouchersBulk([voucher], (c, t, f) {});
+      if (created < 1) {
+        throw const MtException('فشل إنشاء الكرت في الراوتر');
+      }
+
+      if (!mounted) return;
+      setState(() { busy = false; status = ''; });
+
+      final cardData = <String, String>{
+        'code': code,
+        'password': pass,
+        'network': networkName,
+        'duration': durVal > 0 ? '$durVal $durationUnit' : 'مفتوح',
+        'validity': valVal > 0 ? '$valVal $validityUnit' : 'مفتوح',
+        'size': sizeVal > 0 ? '$sizeVal $sizeUnit' : 'مفتوح',
+        'profile': profile,
+        'bindMac': bindMac ? '1' : '0',
+      };
+
+      Navigator.push(context, MaterialPageRoute(
+        builder: (_) => SingleCardViewScreen(card: cardData),
+      ));
+    } catch (e) {
+      if (mounted) setState(() { busy = false; status = 'خطأ: $e'; });
+    }
+  }
+
+  @override
+  void dispose() {
+    networkCtrl.dispose();
+    codeLenCtrl.dispose();
+    passLenCtrl.dispose();
+    durationCtrl.dispose();
+    validityCtrl.dispose();
+    sizeCtrl.dispose();
+    batchCtrl.dispose();
+    prefixCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (loading) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Scaffold(
+        backgroundColor: const Color(0xFFF5F5F0),
+        appBar: AppBar(
+          title: const Text('إنشاء كرت واحد', style: TextStyle(color: Colors.white)),
+          backgroundColor: const Color(0xFF6A4C93),
+          iconTheme: const IconThemeData(color: Colors.white),
+        ),
+        body: ListView(
+          padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + MediaQuery.of(context).padding.bottom),
+          children: [
+            if (profiles.isEmpty)
+              const Text('لا توجد باقات', style: TextStyle(color: Colors.red))
+            else ...[
+              TextField(
+                controller: networkCtrl,
+                decoration: const InputDecoration(labelText: 'اسم الشبكة', filled: true, fillColor: Colors.white),
+                enabled: !busy,
+              ),
+              const SizedBox(height: 8),
+              DropdownButtonFormField<String>(
+                value: profile.isEmpty ? null : profile,
+                decoration: const InputDecoration(labelText: 'الباقة', filled: true, fillColor: Colors.white),
+                items: profiles.map((p) => DropdownMenuItem(value: p['name'], child: Text(p['name'] ?? ''))).toList(),
+                onChanged: busy ? null : (v) => setState(() => profile = v ?? ''),
+              ),
+              const SizedBox(height: 8),
+              Row(children: [
+                Expanded(child: TextField(controller: codeLenCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'طول الكود', filled: true, fillColor: Colors.white), enabled: !busy)),
+                const SizedBox(width: 8),
+                Expanded(child: TextField(controller: prefixCtrl, decoration: const InputDecoration(labelText: 'بادئة الكرت', filled: true, fillColor: Colors.white), enabled: !busy)),
+              ]),
+              const SizedBox(height: 8),
+              DropdownButtonFormField<String>(
+                value: passwordMode,
+                decoration: const InputDecoration(labelText: 'كلمة المرور', filled: true, fillColor: Colors.white),
+                items: const [
+                  DropdownMenuItem(value: 'same', child: Text('نفس الكود')),
+                  DropdownMenuItem(value: 'different', child: Text('عشوائية (مختلفة)')),
+                  DropdownMenuItem(value: 'none', child: Text('بدون كلمة مرور')),
+                ],
+                onChanged: busy ? null : (v) => setState(() => passwordMode = v ?? 'same'),
+              ),
+              if (passwordMode == 'different') ...[
+                const SizedBox(height: 8),
+                TextField(controller: passLenCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'طول كلمة المرور', filled: true, fillColor: Colors.white), enabled: !busy),
+              ],
+              const SizedBox(height: 8),
+              Row(children: [
+                Expanded(child: TextField(controller: durationCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'المدة (limit-uptime)', filled: true, fillColor: Colors.white), enabled: !busy)),
+                const SizedBox(width: 8),
+                Expanded(child: DropdownButtonFormField<String>(
+                  value: durationUnit,
+                  decoration: const InputDecoration(labelText: 'الوحدة', filled: true, fillColor: Colors.white),
+                  items: const [DropdownMenuItem(value: 'h', child: Text('ساعة')), DropdownMenuItem(value: 'd', child: Text('يوم'))],
+                  onChanged: busy ? null : (v) => setState(() => durationUnit = v ?? 'h'),
+                )),
+              ]),
+              const SizedBox(height: 8),
+              Row(children: [
+                Expanded(child: TextField(controller: validityCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'الصلاحية (exp - email)', filled: true, fillColor: Colors.white), enabled: !busy)),
+                const SizedBox(width: 8),
+                Expanded(child: DropdownButtonFormField<String>(
+                  value: validityUnit,
+                  decoration: const InputDecoration(labelText: 'وحدة الصلاحية', filled: true, fillColor: Colors.white),
+                  items: const [DropdownMenuItem(value: 'h', child: Text('ساعة')), DropdownMenuItem(value: 'd', child: Text('يوم'))],
+                  onChanged: busy ? null : (v) => setState(() => validityUnit = v ?? 'd'),
+                )),
+              ]),
+              const SizedBox(height: 8),
+              Row(children: [
+                Expanded(child: TextField(controller: sizeCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'الحجم', filled: true, fillColor: Colors.white), enabled: !busy)),
+                const SizedBox(width: 8),
+                Expanded(child: DropdownButtonFormField<String>(
+                  value: sizeUnit,
+                  decoration: const InputDecoration(labelText: 'الوحدة', filled: true, fillColor: Colors.white),
+                  items: const [DropdownMenuItem(value: 'G', child: Text('جيجا')), DropdownMenuItem(value: 'M', child: Text('ميجا'))],
+                  onChanged: busy ? null : (v) => setState(() => sizeUnit = v ?? 'G'),
+                )),
+              ]),
+              const SizedBox(height: 8),
+              TextField(controller: batchCtrl, decoration: const InputDecoration(labelText: 'رقم الطبعة', filled: true, fillColor: Colors.white), enabled: !busy),
+              const SizedBox(height: 10),
+              GestureDetector(
+                onTap: busy ? null : () => setState(() => bindMac = !bindMac),
+                child: Container(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  decoration: BoxDecoration(
+                    color: bindMac ? const Color(0xFFE8F5E9) : const Color(0xFFFFF8E1),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: bindMac ? const Color(0xFF2E9E5B) : const Color(0xFFE6B800),
+                      width: 1.5,
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(bindMac ? Icons.lock : Icons.lock_open,
+                              color: bindMac ? const Color(0xFF2E9E5B) : Colors.orange.shade800),
+                          const SizedBox(width: 8),
+                          Text(
+                            bindMac ? 'ربط بأول ماك - مفعل (bind.vst)' : 'ربط بأول ماك - عدم الربط (nobind.vst)',
+                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                          ),
+                        ],
+                      ),
+                      Container(
+                        width: 28, height: 28,
+                        decoration: BoxDecoration(
+                          color: bindMac ? const Color(0xFF2E9E5B) : Colors.white,
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(color: Colors.grey.shade400),
+                        ),
+                        child: Icon(Icons.check, size: 18, color: bindMac ? Colors.white : Colors.transparent),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              ElevatedButton(
+                onPressed: busy ? null : _create,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF2e9e5b),
+                  foregroundColor: Colors.white,
+                  minimumSize: const Size(double.infinity, 55),
+                ),
+                child: busy
+                    ? const CircularProgressIndicator(color: Colors.white)
+                    : const Text('إنشاء الكرت', style: TextStyle(fontSize: 18)),
+              ),
+              if (status.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Center(child: Text(status, style: const TextStyle(color: Colors.orange))),
+                ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+// ==========================================
 // شاشة عرض الكرت الطولي + مشاركة كصورة
 // ==========================================
 class SingleCardViewScreen extends StatefulWidget {
