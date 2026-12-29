@@ -4212,420 +4212,143 @@ class PermissionsScreen extends StatefulWidget {
 class _PermissionsScreenState extends State<PermissionsScreen> {
   static const _masterScriptName = 'vt_master';
   static const _masterSchedulerName = 'vt_sched';
-  static const _masterInterval = '2m';
+  static const _masterInterval = '20m';
   static const _masterScriptComment = 'VISATIK Smart Expiry Script';
-  static const _masterSchedulerComment = 'VISATIK Smart Scheduler (2min)';
-
-  // 1. سكريبت المراقبة الموحد (يفحص الكروت الفعالة فقط + يدعم v6 و v7)
+  static const _masterSchedulerComment = 'VISATIK Smart Scheduler (20min)';
+  // 1. سكريبت المراقبة الموحد (مقارنة رقمية، يدعم v6 و v7)
   static const _masterScriptSource = r'''
 :do {
-  :local curDate [/system clock get date]
-  :if ($curDate ~ "1970") do={ :return 0 }
-  :local curTime [/system clock get time]
-  :local nowIso ""
-  :if ([:find $curDate "-"] = 4) do={
-    :set nowIso ($curDate . " " . $curTime)
-  } else={
-    :local mStr [:pick $curDate 0 3]
-    :local mon 1
-    :local months [:toarray "jan,feb,mar,apr,may,jun,jul,aug,sep,oct,nov,dec"]
-    :for mIdx from=0 to=11 do={ :if (($months->$mIdx) = $mStr) do={ :set mon ($mIdx + 1) } }
-    :local monStr $mon; :if ($mon < 10) do={ :set monStr ("0" . $mon) }
-    :set nowIso ([:pick $curDate 7 11] . "-" . $monStr . "-" . [:pick $curDate 4 6] . " " . $curTime)
-  }
-
-  :foreach uid in=[/ip hotspot user find where disabled=no comment~"exp="] do={
-    :local c [/ip hotspot user get $uid comment]
-    :local pos [:find $c "exp="]
-    :if ([:typeof $pos] = "num") do={
-      :local expVal [:pick $c ($pos + 4) ($pos + 23)]
-      :if (([:len $expVal] = 19) && ($nowIso >= $expVal)) do={
-        :local uname [/ip hotspot user get $uid name]
-        /ip hotspot active remove [find user=$uname]
-        /ip hotspot user set $uid disabled=yes
-      }
+ :local curDate [/system clock get date]
+ :if ($curDate ~ "1970") do={ :return 0 }
+ :local curTime [/system clock get time]
+ :local y 2026; :local mon 1; :local day 1
+ :if ([:find $curDate "-"] = 4) do={
+   :set y [:tonum [:pick $curDate 0 4]]
+   :set mon [:tonum [:pick $curDate 5 7]]
+   :set day [:tonum [:pick $curDate 8 10]]
+ } else={
+   :local mStr [:pick $curDate 0 3]
+   :local months [:toarray "jan,feb,mar,apr,may,jun,jul,aug,sep,oct,nov,dec"]
+   :for mIdx from=0 to=11 do={ :if (($months->$mIdx) = $mStr) do={ :set mon ($mIdx + 1) } }
+   :set day [:tonum [:pick $curDate 4 6]]
+   :set y [:tonum [:pick $curDate 7 11]]
+ }
+ :local nowNum (((((($y * 100 + $mon) * 100 + $day) * 100 + [:tonum [:pick $curTime 0 2]]) * 100 + [:tonum [:pick $curTime 3 5]]) * 100) + [:tonum [:pick $curTime 6 8]])
+ :foreach uid in=[/ip hotspot user find where disabled=no comment~"exp="] do={
+  :local c [/ip hotspot user get $uid comment]
+  :local pos [:find $c "exp="]
+  :if ([:typeof $pos] = "num") do={
+   :local e [:pick $c ($pos + 4) ($pos + 23)]
+   :if ([:len $e] = 19) do={
+    :local expNum (((((([:tonum [:pick $e 0 4]] * 100 + [:tonum [:pick $e 5 7]]) * 100 + [:tonum [:pick $e 8 10]]) * 100 + [:tonum [:pick $e 11 13]]) * 100 + [:tonum [:pick $e 14 16]]) * 100) + [:tonum [:pick $e 17 19]])
+    :if ($nowNum >= $expNum) do={
+     :local uname [/ip hotspot user get $uid name]
+     /ip hotspot active remove [find user=$uname]
+     /ip hotspot user set $uid disabled=yes
     }
+   }
   }
+ }
 } on-error={}
 ''';
-
   // 2. سكريبت البروفايل الخفيف (ربط مرن بالأنتينات + حساب الصلاحية بدون جداول فردية)
   static const _profileScriptSource = r'''
-:do {
-  :local curDate [/system clock get date]
-  :if ($curDate ~ "1970") do={
-    /log warning "EXP-STOP clock is 1970"
-  } else={
-    :local u $user
-    :local userId [/ip hotspot user find name=$u]
-    :if ($userId != "") do={
-      :local c [/ip hotspot user get $userId comment]
-      :local mail [/ip hotspot user get $userId email]
-
-      # أ. الربط المرن بالجهاز عبر الأنتينات المتعددة (@bind.vst)
-      :if ($mail ~ "@bind\\.vst") do={
-        :local activeMac [/ip hotspot active get [find user=$u] mac-address]
-        :if ([:len $activeMac] >= 17) do={
-          :local tailMac [:pick $activeMac 9 17]
-          :local hostName ""
-          :local leaseId [/ip dhcp-server lease find mac-address=$activeMac]
-          :if ($leaseId != "") do={
-            :set hostName [/ip dhcp-server lease get $leaseId host-name]
-          }
-
-          :if (!($c ~ "dev=")) do={
-            :set c ($c . " dev=" . $tailMac . "|" . $hostName)
-            /ip hotspot user set $userId comment=$c
-          } else={
-            :local devPos [:find $c "dev="]
-            :local savedDev [:pick $c ($devPos + 4) [:len $c]]
-            :local pipePos [:find $savedDev "|"]
-            :if ([:typeof $pipePos] = "num") do={
-              :local savedTail [:pick $savedDev 0 $pipePos]
-              :local savedHost ""
-              :local spPos [:find $savedDev " "]
-              :if ([:typeof $spPos] = "num") do={
-                :set savedHost [:pick $savedDev ($pipePos + 1) $spPos]
-              } else={
-                :set savedHost [:pick $savedDev ($pipePos + 1) [:len $savedDev]]
-              }
-
-              :local isSame false
-              :if ($tailMac = $savedTail) do={ :set isSame true }
-              :if (([:len $hostName] > 2) && ($hostName = $savedHost)) do={ :set isSame true }
-
-              :if (!$isSame) do={
-                /ip hotspot active remove [find user=$u]
-                /log warning ("BIND-BLOCK user=" . $u . " unauthorized=" . $activeMac)
-                :return 0
-              }
-            }
-          }
-        }
-      }
-
-      # ب. تسجيل وقت الانتهاء عند أول دخول فقط (بدون إنشاء Scheduler فردي)
-      :if (!($c ~ "exp=")) do={
-        :local durPart $mail
-        :local at [:find $durPart "@"]
-        :if ([:typeof $at] = "num") do={ :set durPart [:pick $durPart 0 $at] }
-        :local dot [:find $durPart "."]
-        :if ([:typeof $dot] = "num") do={ :set durPart [:pick $durPart 0 $dot] }
-
-        :local addDays 0; :local addHours 0; :local addMins 0
-        :local rest $durPart
-        :local p [:find $rest "d"]
-        :if ([:typeof $p] = "num") do={ :set addDays [:tonum [:pick $rest 0 $p]]; :set rest [:pick $rest ($p + 1) [:len $rest]] }
-        :set p [:find $rest "h"]
-        :if ([:typeof $p] = "num") do={ :set addHours [:tonum [:pick $rest 0 $p]]; :set rest [:pick $rest ($p + 1) [:len $rest]] }
-        :set p [:find $rest "m"]
-        :if ([:typeof $p] = "num") do={ :set addMins [:tonum [:pick $rest 0 $p]] }
-        :if (($addDays = 0) && ($addHours = 0) && ($addMins = 0)) do={ :set addHours 8 }
-
-        :local curTime [/system clock get time]
-        :local curSec (([:tonum [:pick $curTime 0 2]] * 3600) + ([:tonum [:pick $curTime 3 5]] * 60) + [:tonum [:pick $curTime 6 8]])
-        :local totalSec ($curSec + ($addDays * 86400) + ($addHours * 3600) + ($addMins * 60))
-        :local carryDays ($totalSec / 86400)
-        :local expSec ($totalSec % 86400)
-        :local expH ($expSec / 3600)
-        :local expM (($expSec % 3600) / 60)
-        :local expS ($expSec % 60)
-
-        :local expHStr $expH; :if ($expH < 10) do={ :set expHStr ("0" . $expH) }
-        :local expMStr $expM; :if ($expM < 10) do={ :set expMStr ("0" . $expM) }
-        :local expSStr $expS; :if ($expS < 10) do={ :set expSStr ("0" . $expS) }
-
-        :local year 2026; :local mon 1; :local day 1
-        :if ([:find $curDate "-"] = 4) do={
-          :set year [:tonum [:pick $curDate 0 4]]
-          :set mon [:tonum [:pick $curDate 5 7]]
-          :set day ([:tonum [:pick $curDate 8 10]] + $carryDays)
-        } else={
-          :local mStr [:pick $curDate 0 3]
-          :local months [:toarray "jan,feb,mar,apr,may,jun,jul,aug,sep,oct,nov,dec"]
-          :for mIdx from=0 to=11 do={ :if (($months->$mIdx) = $mStr) do={ :set mon ($mIdx + 1) } }
-          :set day ([:tonum [:pick $curDate 4 6]] + $carryDays)
-          :set year [:tonum [:pick $curDate 7 11]]
-        }
-
-        :for i from=1 to=24 do={
-          :local daysInMon 31
-          :if ($mon = 2) do={ :set daysInMon 28 }
-          :if (($mon = 4) || ($mon = 6) || ($mon = 9) || ($mon = 11)) do={ :set daysInMon 30 }
-          :if ($day > $daysInMon) do={ :set day ($day - $daysInMon); :set mon ($mon + 1); :if ($mon > 12) do={ :set mon 1; :set year ($year + 1) } }
-        }
-
-        :local dayStr $day; :if ($day < 10) do={ :set dayStr ("0" . $day) }
-        :local monStr $mon; :if ($mon < 10) do={ :set monStr ("0" . $mon) }
-        :local expStr ($year . "-" . $monStr . "-" . $dayStr . " " . $expHStr . ":" . $expMStr . ":" . $expSStr)
-
-        /ip hotspot user set $userId comment=($c . " exp=" . $expStr)
-      }
-    }
-  }
-} on-error={}
+:do { :local curDate [/system clock get date] :if ($curDate ~ "1970") do={ /log warning "EXP-STOP clock is 1970" } else={ :local u $user :local userId [/ip hotspot user find name=$u] :if ($userId != "") do={ :local c [/ip hotspot user get $userId comment] :local mail [/ip hotspot user get $userId email] :if ($mail ~ "@bind\\.vst") do={ :local activeMac [/ip hotspot active get [find user=$u] mac-address] :if ([:len $activeMac] >= 17) do={ :local tailMac [:pick $activeMac 9 17] :local hostName "" :local leaseId [/ip dhcp-server lease find mac-address=$activeMac] :if ($leaseId != "") do={ :set hostName [/ip dhcp-server lease get $leaseId host-name] } :if (!($c ~ "dev=")) do={ :set c ($c . " dev=" . $tailMac . "|" . $hostName) /ip hotspot user set $userId comment=$c } else={ :local devPos [:find $c "dev="] :local savedDev [:pick $c ($devPos + 4) [:len $c]] :local pipePos [:find $savedDev "|"] :if ([:typeof $pipePos] = "num") do={ :local savedTail [:pick $savedDev 0 $pipePos] :local savedHost "" :local spPos [:find $savedDev " "] :if ([:typeof $spPos] = "num") do={ :set savedHost [:pick $savedDev ($pipePos + 1) $spPos] } else={ :set savedHost [:pick $savedDev ($pipePos + 1) [:len $savedDev]] } :local isSame false :if ($tailMac = $savedTail) do={ :set isSame true } :if (([:len $hostName] > 2) && ($hostName = $savedHost)) do={ :set isSame true } :if (!$isSame) do={ /ip hotspot active remove [find user=$u] /log warning ("BIND-BLOCK user=" . $u . " unauthorized=" . $activeMac) :return 0 } } } } } :if (!($c ~ "exp=")) do={ :local durPart $mail :local at [:find $durPart "@"] :if ([:typeof $at] = "num") do={ :set durPart [:pick $durPart 0 $at] } :local dot [:find $durPart "."] :if ([:typeof $dot] = "num") do={ :set durPart [:pick $durPart 0 $dot] } :local addDays 0; :local addHours 0; :local addMins 0 :local rest $durPart :local p [:find $rest "d"] :if ([:typeof $p] = "num") do={ :set addDays [:tonum [:pick $rest 0 $p]]; :set rest [:pick $rest ($p + 1) [:len $rest]] } :set p [:find $rest "h"] :if ([:typeof $p] = "num") do={ :set addHours [:tonum [:pick $rest 0 $p]]; :set rest [:pick $rest ($p + 1) [:len $rest]] } :set p [:find $rest "m"] :if ([:typeof $p] = "num") do={ :set addMins [:tonum [:pick $rest 0 $p]] } :if (($addDays = 0) && ($addHours = 0) && ($addMins = 0)) do={ :set addHours 8 } :local curTime [/system clock get time] :local curSec (([:tonum [:pick $curTime 0 2]] * 3600) + ([:tonum [:pick $curTime 3 5]] * 60) + [:tonum [:pick $curTime 6 8]]) :local totalSec ($curSec + ($addDays * 86400) + ($addHours * 3600) + ($addMins * 60)) :local carryDays ($totalSec / 86400) :local expSec ($totalSec % 86400) :local expH ($expSec / 3600) :local expM (($expSec % 3600) / 60) :local expS ($expSec % 60) :local expHStr $expH; :if ($expH < 10) do={ :set expHStr ("0" . $expH) } :local expMStr $expM; :if ($expM < 10) do={ :set expMStr ("0" . $expM) } :local expSStr $expS; :if ($expS < 10) do={ :set expSStr ("0" . $expS) } :local year 2026; :local mon 1; :local day 1 :if ([:find $curDate "-"] = 4) do={ :set year [:tonum [:pick $curDate 0 4]] :set mon [:tonum [:pick $curDate 5 7]] :set day ([:tonum [:pick $curDate 8 10]] + $carryDays) } else={ :local mStr [:pick $curDate 0 3] :local months [:toarray "jan,feb,mar,apr,may,jun,jul,aug,sep,oct,nov,dec"] :for mIdx from=0 to=11 do={ :if (($months->$mIdx) = $mStr) do={ :set mon ($mIdx + 1) } } :set day ([:tonum [:pick $curDate 4 6]] + $carryDays) :set year [:tonum [:pick $curDate 7 11]] } :for i from=1 to=24 do={ :local daysInMon 31 :if ($mon = 2) do={ :set daysInMon 28 } :if (($mon = 4) || ($mon = 6) || ($mon = 9) || ($mon = 11)) do={ :set daysInMon 30 } :if ($day > $daysInMon) do={ :set day ($day - $daysInMon); :set mon ($mon + 1); :if ($mon > 12) do={ :set mon 1; :set year ($year + 1) } } } :local dayStr $day; :if ($day < 10) do={ :set dayStr ("0" . $day) } :local monStr $mon; :if ($mon < 10) do={ :set monStr ("0" . $mon) } :local expStr ($year . "-" . $monStr . "-" . $dayStr . " " . $expHStr . ":" . $expMStr . ":" . $expSStr) /ip hotspot user set $userId comment=($c . " exp=" . $expStr) } } } } on-error={}
 ''';
-
   List<Map<String, String>> profiles = [];
   bool masterInstalled = false;
   bool loading = true;
   bool busy = false;
   String status = '';
-
   @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
+  void initState() { super.initState(); _load(); }
   Future<void> _load() async {
-    setState(() {
-      loading = true;
-      status = '';
-    });
+    setState(() { loading = true; status = ''; });
     try {
       final p = await MtApi.instance.getProfilesWithOnLogin();
       final scriptId = await MtApi.instance.getScriptIdByName(_masterScriptName);
       final schedId = await MtApi.instance.getSchedulerIdByName(_masterSchedulerName);
-      if (mounted) {
-        setState(() {
-          profiles = p;
-          masterInstalled = scriptId != null && schedId != null;
-          loading = false;
-        });
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          loading = false;
-          status = 'فشل: $e';
-        });
-      }
-    }
+      if (mounted) setState(() { profiles = p; masterInstalled = scriptId != null && schedId != null; loading = false; });
+    } catch (e) { if (mounted) setState(() { loading = false; status = 'فشل: $e'; }); }
   }
-
   bool _profileHasScript(Map<String, String> p) {
     final ol = p['on-login'] ?? '';
     return ol.contains('exp=') || ol.contains('@bind');
   }
-
   Future<void> _toggleMaster() async {
     if (busy) return;
-    setState(() {
-      busy = true;
-      status = '';
-    });
+    setState(() { busy = true; status = ''; });
     try {
       if (masterInstalled) {
         await MtApi.instance.removeSchedulerByName(_masterSchedulerName);
         await MtApi.instance.removeScriptByName(_masterScriptName);
-        if (mounted) {
-          setState(() {
-            masterInstalled = false;
-            busy = false;
-            status = 'تم إيقاف صلاحيات الجدول';
-          });
-        }
+        if (mounted) setState(() { masterInstalled = false; busy = false; status = 'تم إيقاف صلاحيات الجدول'; });
       } else {
-        await MtApi.instance.addOrUpdateScript(
-          _masterScriptName,
-          _masterScriptSource.trim(),
-          comment: _masterScriptComment,
-        );
-        await MtApi.instance.addOrUpdateScheduler(
-          _masterSchedulerName,
-          _masterInterval,
-          '/system script run $_masterScriptName',
-          startTime: 'startup',
-          comment: _masterSchedulerComment,
-        );
-        if (mounted) {
-          setState(() {
-            masterInstalled = true;
-            busy = false;
-            status = 'تم تفعيل المراقبة الذكية (بدون ثقل على الراوتر)';
-          });
-        }
+        await MtApi.instance.addOrUpdateScript(_masterScriptName, _masterScriptSource.trim(), comment: _masterScriptComment);
+        await MtApi.instance.addOrUpdateScheduler(_masterSchedulerName, _masterInterval, '/system script run $_masterScriptName', startTime: 'startup', comment: _masterSchedulerComment);
+        if (mounted) setState(() { masterInstalled = true; busy = false; status = 'تم تفعيل المراقبة الذكية كل 20 دقيقة'; });
       }
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          busy = false;
-          status = 'فشل: $e';
-        });
-      }
-    }
+    } catch (e) { if (mounted) setState(() { busy = false; status = 'فشل: $e'; }); }
   }
-
   Future<void> _toggleProfile(Map<String, String> p) async {
     if (busy) return;
     final has = _profileHasScript(p);
-    setState(() {
-      busy = true;
-      status = '';
-    });
+    setState(() { busy = true; status = ''; });
     try {
       if (has) {
         await MtApi.instance.setProfileOnLogin(p['.id']!, '');
         await _load();
-        if (mounted) {
-          setState(() {
-            busy = false;
-            status = 'تم إيقاف ${p['name']}';
-          });
-        }
+        if (mounted) setState(() { busy = false; status = 'تم إيقاف ${p['name']}'; });
       } else {
         await MtApi.instance.setProfileOnLogin(p['.id']!, _profileScriptSource.trim());
         await _load();
-        if (mounted) {
-          setState(() {
-            busy = false;
-            status = 'تم تفعيل ${p['name']} (صلاحية + ربط مرن)';
-          });
-        }
+        if (mounted) setState(() { busy = false; status = 'تم تفعيل ${p['name']} (صلاحية + ربط مرن)'; });
       }
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          busy = false;
-          status = 'فشل: $e';
-        });
-      }
-    }
+    } catch (e) { if (mounted) setState(() { busy = false; status = 'فشل: $e'; }); }
   }
-
   @override
   Widget build(BuildContext context) {
-    return Directionality(
-      textDirection: TextDirection.rtl,
-      child: Scaffold(
-        backgroundColor: const Color(0xFFF5F5F0),
-        appBar: AppBar(
-          title: const Text('الصلاحيات والربط الذكي', style: TextStyle(color: Colors.white)),
-          backgroundColor: const Color(0xFF6A4C93),
-          iconTheme: const IconThemeData(color: Colors.white),
-        ),
-        body: loading
-            ? const Center(child: CircularProgressIndicator())
-            : Column(
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: SizedBox(
-                      width: double.infinity,
-                      height: 60,
-                      child: ElevatedButton.icon(
-                        onPressed: busy ? null : _toggleMaster,
-                        icon: Icon(
-                          masterInstalled ? Icons.check_circle : Icons.power_settings_new,
-                          color: Colors.white,
-                        ),
-                        label: Text(
-                          masterInstalled ? 'إيقاف الصلاحيات (الجدول)' : 'فتح الصلاحيات (الجدول الذكي)',
-                          style: const TextStyle(fontSize: 17, color: Colors.white, fontWeight: FontWeight.bold),
-                        ),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: masterInstalled ? Colors.green : const Color(0xFF6A4C93),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                        ),
-                      ),
-                    ),
-                  ),
-                  if (status.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      child: Text(
-                        status,
-                        style: const TextStyle(color: Colors.orange, fontWeight: FontWeight.bold),
-                      ),
-                    ),
-                  const Divider(),
-                  const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                    child: Align(
-                      alignment: Alignment.centerRight,
-                      child: Text(
-                        'الباقات - حقن الصلاحية والربط المرن لكل بروفايل',
-                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.black87),
-                      ),
-                    ),
-                  ),
-                  Expanded(
-                    child: profiles.isEmpty
-                        ? const Center(child: Text('لا توجد باقات'))
-                        : ListView.builder(
-                            padding: EdgeInsets.fromLTRB(8, 0, 8, 8 + MediaQuery.of(context).padding.bottom),
-                            itemCount: profiles.length,
-                            itemBuilder: (context, index) {
-                              final p = profiles[index];
-                              final has = _profileHasScript(p);
-                              return Card(
-                                margin: const EdgeInsets.only(bottom: 8),
-                                color: has ? const Color(0xFFE8F5E9) : Colors.white,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                  side: BorderSide(
-                                    color: has ? Colors.green : Colors.grey.shade300,
-                                    width: has ? 2 : 1,
-                                  ),
-                                ),
-                                child: Padding(
-                                  padding: const EdgeInsets.all(12),
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Row(
-                                        children: [
-                                          Expanded(
-                                            child: Text(
-                                              p['name'] ?? 'بدون اسم',
-                                              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.black87),
-                                            ),
-                                          ),
-                                          Switch(
-                                            value: has,
-                                            onChanged: busy ? null : (_) => _toggleProfile(p),
-                                            activeColor: Colors.green,
-                                          ),
-                                        ],
-                                      ),
-                                      const SizedBox(height: 4),
-                                      Row(
-                                        children: [
-                                          Icon(has ? Icons.timer : Icons.timer_off, size: 16, color: has ? Colors.green : Colors.grey),
-                                          const SizedBox(width: 4),
-                                          Expanded(
-                                            child: Text(
-                                              has ? 'مفعّل: حساب المدة + ربط مرن بالأنتينات (@bind.vst)' : 'غير مفعّل',
-                                              style: TextStyle(
-                                                color: has ? Colors.green.shade700 : Colors.grey,
-                                                fontWeight: FontWeight.bold,
-                                                fontSize: 12,
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                      const SizedBox(height: 2),
-                                      Text(
-                                        'السرعة: ${p['rate-limit'] ?? 'مفتوح'}',
-                                        style: const TextStyle(fontSize: 12, color: Colors.black54),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                  ),
-                ],
-              ),
-      ),
-    );
+    return Directionality(textDirection: TextDirection.rtl, child: Scaffold(
+      backgroundColor: const Color(0xFFF5F5F0),
+      appBar: AppBar(title: const Text('الصلاحيات والربط الذكي', style: TextStyle(color: Colors.white)), backgroundColor: const Color(0xFF6A4C93), iconTheme: const IconThemeData(color: Colors.white)),
+      body: loading ? const Center(child: CircularProgressIndicator()) : Column(children: [
+        Padding(padding: const EdgeInsets.all(12), child: SizedBox(width: double.infinity, height: 60,
+          child: ElevatedButton.icon(onPressed: busy ? null : _toggleMaster,
+            icon: Icon(masterInstalled ? Icons.check_circle : Icons.power_settings_new, color: Colors.white),
+            label: Text(masterInstalled ? 'إيقاف الصلاحيات (الجدول)' : 'فتح الصلاحيات (الجدول الذكي)', style: const TextStyle(fontSize: 17, color: Colors.white, fontWeight: FontWeight.bold)),
+            style: ElevatedButton.styleFrom(backgroundColor: masterInstalled ? Colors.green : const Color(0xFF6A4C93), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)))))),
+        if (status.isNotEmpty) Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Text(status, style: const TextStyle(color: Colors.orange, fontWeight: FontWeight.bold))),
+        const Divider(),
+        const Padding(padding: EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          child: Align(alignment: Alignment.centerRight, child: Text('الباقات - حقن الصلاحية والربط المرن لكل بروفايل', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.black87)))),
+        Expanded(child: profiles.isEmpty ? const Center(child: Text('لا توجد باقات')) : ListView.builder(
+          padding: EdgeInsets.fromLTRB(8, 0, 8, 8 + MediaQuery.of(context).padding.bottom),
+          itemCount: profiles.length,
+          itemBuilder: (context, index) {
+            final p = profiles[index];
+            final has = _profileHasScript(p);
+            return Card(margin: const EdgeInsets.only(bottom: 8), color: has ? const Color(0xFFE8F5E9) : Colors.white,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: BorderSide(color: has ? Colors.green : Colors.grey.shade300, width: has ? 2 : 1)),
+              child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  Expanded(child: Text(p['name'] ?? 'بدون اسم', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.black87))),
+                  Switch(value: has, onChanged: busy ? null : (_) => _toggleProfile(p), activeColor: Colors.green),
+                ]),
+                const SizedBox(height: 4),
+                Row(children: [
+                  Icon(has ? Icons.timer : Icons.timer_off, size: 16, color: has ? Colors.green : Colors.grey),
+                  const SizedBox(width: 4),
+                  Expanded(child: Text(has ? 'مفعّل: حساب المدة + ربط مرن بالأنتينات (@bind.vst)' : 'غير مفعّل',
+                    style: TextStyle(color: has ? Colors.green.shade700 : Colors.grey, fontWeight: FontWeight.bold, fontSize: 12))),
+                ]),
+                const SizedBox(height: 2),
+                Text('السرعة: ${p['rate-limit'] ?? 'مفتوح'}', style: const TextStyle(fontSize: 12, color: Colors.black54)),
+              ])));
+          })),
+      ]),
+    ));
   }
 }
-
-
 // ==========================================
 // شاشة عرض الكرت الطولي + مشاركة كصورة
 // ==========================================
