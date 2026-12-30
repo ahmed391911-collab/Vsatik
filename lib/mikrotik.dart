@@ -825,7 +825,16 @@ Future<void> kickUMSession(String id) async {
 // User Manager (RADIUS) — v6/v7
 // ==========================================
 String get _umBase => _routerVersion == 'v6' ? '/tool/user-manager' : '/user-manager';
-
+String? _routerVersion;
+Future<void> _detectVersion() async {
+  try {
+    final res = await _sendCommand('/system/resource/print', args: {'.proplist': 'version'});
+    if (res.isNotEmpty) {
+      final v = (res.first['version'] ?? '').toString();
+      _routerVersion = v.startsWith('6.') ? 'v6' : 'v7';
+    }
+  } catch (_) { _routerVersion = 'v7'; }
+}
 // قراءة
 Future<List<Map<String, String>>> getUMProfiles() async {
   return _sendCommand('$_umBase/profile/print');
