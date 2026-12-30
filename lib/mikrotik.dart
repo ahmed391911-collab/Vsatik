@@ -824,21 +824,34 @@ Future<void> kickUMSession(String id) async {
   // ==========================================
 // User Manager (RADIUS) — v6/v7
 // ==========================================
+String? _routerVersion;
+Future<void>? _detecting;
+Future<void> _detectVersion() {
+  return _detecting ??= () async {
+    try {
+      final res = await _sendCommand('/system/resource/print', args: {'.proplist': 'version'});
+      if (res.isNotEmpty) {
+        final v = (res.first['version'] ?? '').toString();
+        _routerVersion = v.startsWith('6.') ? 'v6' : 'v7';
+      }
+    } catch (_) { _routerVersion = 'v7'; }
+  }();
+}
 String get _umBase => _routerVersion == 'v6' ? '/tool/user-manager' : '/user-manager';
-
-// قراءة
-Future<List<Map<String, String>>> if (_routerVersion == null) await _detectVersion();
+Future<List<Map<String, String>>> getUMProfiles() async {
+  if (_routerVersion == null) await _detectVersion();
   return _sendCommand('$_umBase/profile/print');
 }
-Future<List<Map<String, String>>> if (_routerVersion == null) await _detectVersion();
+Future<List<Map<String, String>>> getUMUsers() async {
+  if (_routerVersion == null) await _detectVersion();
   final rows = await _sendCommand('$_umBase/user/print');
   for (final r in rows) {
     r['name'] ??= r['username'] ?? '';
   }
   return rows;
 }
-Future<List<Map<String, String>>> if (_routerVersion == null) await _detectVersion();
-  // الراوتر يفلتر النشطة بس، القديمة ما بتتحمّل
+Future<List<Map<String, String>>> getUMSessions() async {
+  if (_routerVersion == null) await _detectVersion();
   final rows = await _sendCommand('$_umBase/session/print', args: {
     '?active': 'yes',
     '.proplist': '.id,user,username,active,uptime,address,calling-station-id,bytes-in,bytes-out,profile',
@@ -849,6 +862,7 @@ Future<List<Map<String, String>>> if (_routerVersion == null) await _detectVersi
   }).toList();
 }
 Future<List<String>> getUMExpiredSessionIds() async {
+  if (_routerVersion == null) await _detectVersion();
   final rows = await _sendCommand('$_umBase/session/print', args: {
     '?active': 'no',
     '.proplist': '.id,active',
@@ -856,12 +870,13 @@ Future<List<String>> getUMExpiredSessionIds() async {
   return rows.map((r) => r['.id'] ?? '').where((e) => e.isNotEmpty).toList();
 }
 Future<void> removeUMSessionsFast(List<String> ids) async {
+  if (_routerVersion == null) await _detectVersion();
   await _sendCommand('$_umBase/session/remove', args: {
     'numbers': ids.join(','),
   });
 }
-// الباقات
 Future<void> addUMProfile(String name, String validity, String price) async {
+  if (_routerVersion == null) await _detectVersion();
   await _sendCommand('$_umBase/profile/add', args: {
     'name': name,
     'validity': validity,
@@ -869,6 +884,7 @@ Future<void> addUMProfile(String name, String validity, String price) async {
   });
 }
 Future<void> setUMProfile(String id, String validity, String price) async {
+  if (_routerVersion == null) await _detectVersion();
   await _sendCommand('$_umBase/profile/set', args: {
     '.id': id,
     'validity': validity,
@@ -876,160 +892,139 @@ Future<void> setUMProfile(String id, String validity, String price) async {
   });
 }
 Future<void> removeUMProfile(String id) async {
+  if (_routerVersion == null) await _detectVersion();
   await _sendCommand('$_umBase/profile/remove', args: {'.id': id});
 }
-// المستخدمين
 Future<void> removeUMUser(String id) async {
+  if (_routerVersion == null) await _detectVersion();
   await _sendCommand('$_umBase/user/remove', args: {'.id': id});
 }
 Future<void> setUMUserDisabled(String id, bool disabled) async {
+  if (_routerVersion == null) await _detectVersion();
   await _sendCommand('$_umBase/user/set', args: {
     '.id': id,
     'disabled': disabled ? 'yes' : 'no',
   });
 }
 Future<void> setUMUser(String id, String password, String comment) async {
+  if (_routerVersion == null) await _detectVersion();
   await _sendCommand('$_umBase/user/set', args: {
     '.id': id,
     'password': password,
     'comment': comment,
   });
 }
-
-  // User Manager: Limitations + Bulk Create + Delete
-  Future<List<Map<String, String>>> getUMLimitations() async {
-    return _sendCommand('/user-manager/limitation/print');
+Future<List<Map<String, String>>> getUMLimitations() async {
+  if (_routerVersion == null) await _detectVersion();
+  return _sendCommand('$_umBase/limitation/print');
+}
+Future<List<Map<String, String>>> getUMProfilesWithLimitations() async {
+  final profiles = await getUMProfiles();
+  final limitations = await getUMLimitations();
+  final limByName = <String, Map<String, String>>{};
+  for (final l in limitations) {
+    final nm = l['name'] ?? '';
+    if (nm.isNotEmpty) limByName[nm] = l;
   }
-
-  // قراءة الباقات + دمج بيانات الليميتاشن بها (الزمن + الحجم + السرعة)
-  Future<List<Map<String, String>>> getUMProfilesWithLimitations() async {
-    final profiles = await getUMProfiles();
-    final limitations = await getUMLimitations();
-
-    final limByName = <String, Map<String, String>>{};
-    for (final l in limitations) {
-      final nm = l['name'] ?? '';
-      if (nm.isNotEmpty) limByName[nm] = l;
+  final result = <Map<String, String>>[];
+  for (final p in profiles) {
+    final merged = Map<String, String>.from(p);
+    final limName = p['limitation'] ?? '';
+    if (limName.isNotEmpty) {
+      final lim = limByName[limName];
+      if (lim != null) {
+        merged['transfer-limit'] = lim['transfer-limit'] ?? '';
+        merged['uptime-limit'] = lim['uptime-limit'] ?? '';
+        merged['rate-limit'] = lim['rate-limit'] ?? '';
+      }
     }
-
-    final result = <Map<String, String>>[];
-    for (final p in profiles) {
-      final merged = Map<String, String>.from(p);
-      final limName = p['limitation'] ?? '';
-      if (limName.isNotEmpty) {
-        final lim = limByName[limName];
-        if (lim != null) {
-          merged['transfer-limit'] = lim['transfer-limit'] ?? '';
-          merged['uptime-limit'] = lim['uptime-limit'] ?? '';
-          merged['rate-limit'] = lim['rate-limit'] ?? '';
+    result.add(merged);
+  }
+  return result;
+}
+Future<int> createUMUsersBulk(
+  List<Map<String, String>> users,
+  void Function(int completed, int total, int failed)? onProgress, {
+  int batchSize = 50,
+}) async {
+  if (users.isEmpty) return 0;
+  if (batchSize < 1) batchSize = 50;
+  if (_routerVersion == null) await _detectVersion();
+  final job = _queue.then((_) async {
+    if ((_socket == null || !connected) && !_manualDisconnect && _lastHost != null && _lastUser != null && _lastPass != null) {
+      await _connectAndAuth(_lastHost!, _lastUser!, _lastPass!);
+    }
+    if (_socket == null || !connected) {
+      throw const MtException('Not connected');
+    }
+    int totalSuccess = 0;
+    int totalFailed = 0;
+    final total = users.length;
+    for (int start = 0; start < total; start += batchSize) {
+      final end = (start + batchSize).clamp(0, total);
+      final batch = users.sublist(start, end);
+      _batchSuccessCount = 0;
+      _batchFailedCount = 0;
+      _batchRemaining = batch.length * 2;
+      _batchCompleter = Completer<void>();
+      for (final u in batch) {
+        final profile = u['_profile'] ?? '';
+        final name = u['name'] ?? u['username'] ?? '';
+        final wordsAdd = <String>['$_umBase/user/add'];
+        for (final e in u.entries) {
+          if (e.key.startsWith('_')) continue;
+          var key = e.key;
+          if (_routerVersion == 'v6' && key == 'name') key = 'username';
+          wordsAdd.add('=$key=${e.value}');
         }
-      }
-      result.add(merged);
-    }
-    return result;
-  }
-
-  Future<int> createUMUsersBulk(
-    List<Map<String, String>> users,
-    void Function(int completed, int total, int failed)? onProgress, {
-    int batchSize = 50,
-  }) async {
-    if (users.isEmpty) return 0;
-    if (batchSize < 1) batchSize = 50;
-
-    final job = _queue.then((_) async {
-      if ((_socket == null || !connected) &&
-          !_manualDisconnect &&
-          _lastHost != null &&
-          _lastUser != null &&
-          _lastPass != null) {
-        await _connectAndAuth(_lastHost!, _lastUser!, _lastPass!);
-      }
-      if (_socket == null || !connected) {
-        throw const MtException('Not connected');
-      }
-
-      int totalSuccess = 0;
-      int totalFailed = 0;
-      final total = users.length;
-
-      for (int start = 0; start < total; start += batchSize) {
-        final end = (start + batchSize).clamp(0, total);
-        final batch = users.sublist(start, end);
-
-        _batchSuccessCount = 0;
-        _batchFailedCount = 0;
-        _batchRemaining = batch.length * 2; // أمران لكل مستخدم
-        _batchCompleter = Completer<void>();
-
-        for (final u in batch) {
-          final profile = u['_profile'] ?? '';
-          final name = u['name'] ?? '';
-
-          // الأمر 1: إضافة المستخدم (باستخدام name الصحيح)
-          final wordsAdd = <String>['/user-manager/user/add'];
-          for (final e in u.entries) {
-            if (e.key.startsWith('_')) continue;
-            wordsAdd.add('=${e.key}=${e.value}');
-          }
-          final bufAdd = <int>[];
-          for (final w in wordsAdd) bufAdd.addAll(_encodeWord(w));
-          bufAdd.add(0);
-          _socket!.add(bufAdd);
-
-          // الأمر 2: ربط البروفايل (إن وُجد)
-          if (profile.isNotEmpty && name.isNotEmpty) {
-            final wordsProf = <String>['/user-manager/user-profile/add'];
-            wordsProf.add('=user=$name');
-            wordsProf.add('=profile=$profile');
-            final bufProf = <int>[];
-            for (final w in wordsProf) bufProf.addAll(_encodeWord(w));
-            bufProf.add(0);
-            _socket!.add(bufProf);
-          } else {
-            // لا يوجد بروفايل
-            _batchRemaining--;
-            _batchSuccessCount++;
-            if (_batchRemaining <= 0) {
-              final c = _batchCompleter;
-              _batchCompleter = null;
-              if (c != null && !c.isCompleted) c.complete();
-            }
+        final bufAdd = <int>[];
+        for (final w in wordsAdd) bufAdd.addAll(_encodeWord(w));
+        bufAdd.add(0);
+        _socket!.add(bufAdd);
+        if (profile.isNotEmpty && name.isNotEmpty) {
+          final wordsProf = <String>['$_umBase/user-profile/add'];
+          wordsProf.add('=user=$name');
+          wordsProf.add('=profile=$profile');
+          final bufProf = <int>[];
+          for (final w in wordsProf) bufProf.addAll(_encodeWord(w));
+          bufProf.add(0);
+          _socket!.add(bufProf);
+        } else {
+          _batchRemaining--;
+          _batchSuccessCount++;
+          if (_batchRemaining <= 0) {
+            final c = _batchCompleter;
+            _batchCompleter = null;
+            if (c != null && !c.isCompleted) c.complete();
           }
         }
-        await _socket!.flush();
-
-        try {
-          await _batchCompleter!.future.timeout(const Duration(seconds: 120));
-        } on TimeoutException {
-          _batchCompleter = null;
-          _batchRemaining = 0;
-          _dropSocketOnly();
-          throw const MtException('Batch timeout');
-        } catch (e) {
-          _batchCompleter = null;
-          _batchRemaining = 0;
-          if (e is MtException) rethrow;
-          throw MtException('Batch failed: $e');
-        }
-
-        totalSuccess += _batchSuccessCount ~/ 2;
-        totalFailed += _batchFailedCount;
-
-        onProgress?.call(totalSuccess, total, totalFailed);
-
-        if (end < total) {
-          await Future.delayed(const Duration(milliseconds: 5));
-        }
       }
-
-      return totalSuccess;
-    });
-
-    _queue = job.then<void>((_) {}, onError: (Object e, StackTrace s) {});
-    return job;
-  }
-
+      await _socket!.flush();
+      try {
+        await _batchCompleter!.future.timeout(const Duration(seconds: 120));
+      } on TimeoutException {
+        _batchCompleter = null;
+        _batchRemaining = 0;
+        _dropSocketOnly();
+        throw const MtException('Batch timeout');
+      } catch (e) {
+        _batchCompleter = null;
+        _batchRemaining = 0;
+        if (e is MtException) rethrow;
+        throw MtException('Batch failed: $e');
+      }
+      totalSuccess += _batchSuccessCount ~/ 2;
+      totalFailed += _batchFailedCount;
+      onProgress?.call(totalSuccess, total, totalFailed);
+      if (end < total) {
+        await Future.delayed(const Duration(milliseconds: 5));
+      }
+    }
+    return totalSuccess;
+  });
+  _queue = job.then<void>((_) {}, onError: (Object e, StackTrace s) {});
+  return job;
+}
   // حذف مستخدمي UM بالأسماء (للسجل عند الحذف من الراوتر)
   Future<int> deleteUMUsersByNames(List<String> usernames) async {
     if (usernames.isEmpty) return 0;
