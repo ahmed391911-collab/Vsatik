@@ -4214,13 +4214,14 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
   static const _masterInterval = '20m';
   static const _masterScriptComment = 'VISATIK Smart Expiry Script';
   static const _masterSchedulerComment = 'VISATIK Smart Scheduler (20min)';
-  // 1. سكريبت المراقبة الموحد (مقارنة رقمية، يدعم v6 و v7)
   static const _masterScriptSource = r'''
 :do {
  :local curDate [/system clock get date]
  :if ($curDate ~ "1970") do={ :return 0 }
  :local curTime [/system clock get time]
- :local y 2026; :local mon 1; :local day 1
+ :local y 2026
+ :local mon 1
+ :local day 1
  :if ([:find $curDate "-"] = 4) do={
    :set y [:tonum [:pick $curDate 0 4]]
    :set mon [:tonum [:pick $curDate 5 7]]
@@ -4250,9 +4251,107 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
  }
 } on-error={}
 ''';
-  // 2. سكريبت البروفايل الخفيف (ربط مرن بالأنتينات + حساب الصلاحية بدون جداول فردية)
   static const _profileScriptSource = r'''
-:do { :local curDate [/system clock get date] :if ($curDate ~ "1970") do={ /log warning "EXP-STOP clock is 1970" } else={ :local u $user :local userId [/ip hotspot user find name=$u] :if ($userId != "") do={ :local c [/ip hotspot user get $userId comment] :local mail [/ip hotspot user get $userId email] :if ($mail ~ "@bind\\.vst") do={ :local activeMac [/ip hotspot active get [find user=$u] mac-address] :if ([:len $activeMac] >= 17) do={ :local tailMac [:pick $activeMac 9 17] :local hostName "" :local leaseId [/ip dhcp-server lease find mac-address=$activeMac] :if ($leaseId != "") do={ :set hostName [/ip dhcp-server lease get $leaseId host-name] } :if (!($c ~ "dev=")) do={ :set c ($c . " dev=" . $tailMac . "|" . $hostName) /ip hotspot user set $userId comment=$c } else={ :local devPos [:find $c "dev="] :local savedDev [:pick $c ($devPos + 4) [:len $c]] :local pipePos [:find $savedDev "|"] :if ([:typeof $pipePos] = "num") do={ :local savedTail [:pick $savedDev 0 $pipePos] :local savedHost "" :local spPos [:find $savedDev " "] :if ([:typeof $spPos] = "num") do={ :set savedHost [:pick $savedDev ($pipePos + 1) $spPos] } else={ :set savedHost [:pick $savedDev ($pipePos + 1) [:len $savedDev]] } :local isSame false :if ($tailMac = $savedTail) do={ :set isSame true } :if (([:len $hostName] > 2) && ($hostName = $savedHost)) do={ :set isSame true } :if (!$isSame) do={ /ip hotspot active remove [find user=$u] /log warning ("BIND-BLOCK user=" . $u . " unauthorized=" . $activeMac) :return 0 } } } } } :if (!($c ~ "exp=")) do={ :local durPart $mail :local at [:find $durPart "@"] :if ([:typeof $at] = "num") do={ :set durPart [:pick $durPart 0 $at] } :local dot [:find $durPart "."] :if ([:typeof $dot] = "num") do={ :set durPart [:pick $durPart 0 $dot] } :local addDays 0; :local addHours 0; :local addMins 0 :local rest $durPart :local p [:find $rest "d"] :if ([:typeof $p] = "num") do={ :set addDays [:tonum [:pick $rest 0 $p]]; :set rest [:pick $rest ($p + 1) [:len $rest]] } :set p [:find $rest "h"] :if ([:typeof $p] = "num") do={ :set addHours [:tonum [:pick $rest 0 $p]]; :set rest [:pick $rest ($p + 1) [:len $rest]] } :set p [:find $rest "m"] :if ([:typeof $p] = "num") do={ :set addMins [:tonum [:pick $rest 0 $p]] } :if (($addDays = 0) && ($addHours = 0) && ($addMins = 0)) do={ :set addHours 8 } :local curTime [/system clock get time] :local curSec (([:tonum [:pick $curTime 0 2]] * 3600) + ([:tonum [:pick $curTime 3 5]] * 60) + [:tonum [:pick $curTime 6 8]]) :local totalSec ($curSec + ($addDays * 86400) + ($addHours * 3600) + ($addMins * 60)) :local carryDays ($totalSec / 86400) :local expSec ($totalSec % 86400) :local expH ($expSec / 3600) :local expM (($expSec % 3600) / 60) :local expS ($expSec % 60) :local expHStr $expH; :if ($expH < 10) do={ :set expHStr ("0" . $expH) } :local expMStr $expM; :if ($expM < 10) do={ :set expMStr ("0" . $expM) } :local expSStr $expS; :if ($expS < 10) do={ :set expSStr ("0" . $expS) } :local year 2026; :local mon 1; :local day 1 :if ([:find $curDate "-"] = 4) do={ :set year [:tonum [:pick $curDate 0 4]] :set mon [:tonum [:pick $curDate 5 7]] :set day ([:tonum [:pick $curDate 8 10]] + $carryDays) } else={ :local mStr [:pick $curDate 0 3] :local months [:toarray "jan,feb,mar,apr,may,jun,jul,aug,sep,oct,nov,dec"] :for mIdx from=0 to=11 do={ :if (($months->$mIdx) = $mStr) do={ :set mon ($mIdx + 1) } } :set day ([:tonum [:pick $curDate 4 6]] + $carryDays) :set year [:tonum [:pick $curDate 7 11]] } :for i from=1 to=24 do={ :local daysInMon 31 :if ($mon = 2) do={ :set daysInMon 28 } :if (($mon = 4) || ($mon = 6) || ($mon = 9) || ($mon = 11)) do={ :set daysInMon 30 } :if ($day > $daysInMon) do={ :set day ($day - $daysInMon); :set mon ($mon + 1); :if ($mon > 12) do={ :set mon 1; :set year ($year + 1) } } } :local dayStr $day; :if ($day < 10) do={ :set dayStr ("0" . $day) } :local monStr $mon; :if ($mon < 10) do={ :set monStr ("0" . $mon) } :local expStr ($year . "-" . $monStr . "-" . $dayStr . " " . $expHStr . ":" . $expMStr . ":" . $expSStr) /ip hotspot user set $userId comment=($c . " exp=" . $expStr) } } } } on-error={}
+:do {
+ :local curDate [/system clock get date]
+ :if ($curDate ~ "1970") do={ /log warning "EXP-STOP clock is 1970" } else={
+  :local u $user
+  :local ids [/ip hotspot user find name=$u]
+  :if ([:len $ids] > 0) do={
+   :local userId [:pick $ids 0]
+   :local c [/ip hotspot user get $userId comment]
+   :local mail [/ip hotspot user get $userId email]
+   :if ($mail ~ "@bind\\.vst") do={
+    :local aids [/ip hotspot active find user=$u]
+    :if ([:len $aids] > 0) do={
+     :local activeMac [/ip hotspot active get [:pick $aids 0] mac-address]
+     :if ([:len $activeMac] >= 17) do={
+      :local tailMac [:pick $activeMac 9 17]
+      :local hostName ""
+      :local lids [/ip dhcp-server lease find mac-address=$activeMac]
+      :if ([:len $lids] > 0) do={ :set hostName [/ip dhcp-server lease get [:pick $lids 0] host-name] }
+      :if (!($c ~ "dev=")) do={
+       :set c ($c . " dev=" . $tailMac . "|" . $hostName)
+       /ip hotspot user set $userId comment=$c
+      } else={
+       :local devPos [:find $c "dev="]
+       :local savedDev [:pick $c ($devPos + 4) [:len $c]]
+       :local pipePos [:find $savedDev "|"]
+       :if ([:typeof $pipePos] = "num") do={
+        :local savedTail [:pick $savedDev 0 $pipePos]
+        :local savedHost ""
+        :local spPos [:find $savedDev " "]
+        :if ([:typeof $spPos] = "num") do={ :set savedHost [:pick $savedDev ($pipePos + 1) $spPos] } else={ :set savedHost [:pick $savedDev ($pipePos + 1) [:len $savedDev]] }
+        :local isSame false
+        :if ($tailMac = $savedTail) do={ :set isSame true }
+        :if (([:len $hostName] > 2) && ($hostName = $savedHost)) do={ :set isSame true }
+        :if (!$isSame) do={ /ip hotspot active remove [find user=$u]; /log warning ("BIND-BLOCK user=" . $u); :return 0 }
+       }
+      }
+     }
+    }
+   }
+   :if (!($c ~ "exp=")) do={
+    :local durPart $mail
+    :local at [:find $durPart "@"]
+    :if ([:typeof $at] = "num") do={ :set durPart [:pick $durPart 0 $at] }
+    :local dot [:find $durPart "."]
+    :if ([:typeof $dot] = "num") do={ :set durPart [:pick $durPart 0 $dot] }
+    :local addDays 0
+    :local addHours 0
+    :local addMins 0
+    :local rest $durPart
+    :local p [:find $rest "d"]
+    :if ([:typeof $p] = "num") do={ :set addDays [:tonum [:pick $rest 0 $p]]; :set rest [:pick $rest ($p + 1) [:len $rest]] }
+    :set p [:find $rest "h"]
+    :if ([:typeof $p] = "num") do={ :set addHours [:tonum [:pick $rest 0 $p]]; :set rest [:pick $rest ($p + 1) [:len $rest]] }
+    :set p [:find $rest "m"]
+    :if ([:typeof $p] = "num") do={ :set addMins [:tonum [:pick $rest 0 $p]] }
+    :if (($addDays = 0) && ($addHours = 0) && ($addMins = 0)) do={ :set addHours 8 }
+    :local curTime [/system clock get time]
+    :local curSec (([:tonum [:pick $curTime 0 2]] * 3600) + ([:tonum [:pick $curTime 3 5]] * 60) + [:tonum [:pick $curTime 6 8]])
+    :local totalSec ($curSec + ($addDays * 86400) + ($addHours * 3600) + ($addMins * 60))
+    :local carryDays ($totalSec / 86400)
+    :local expSec ($totalSec % 86400)
+    :local expH ($expSec / 3600)
+    :local expM (($expSec % 3600) / 60)
+    :local expS ($expSec % 60)
+    :local expHStr $expH
+    :if ($expH < 10) do={ :set expHStr ("0" . $expH) }
+    :local expMStr $expM
+    :if ($expM < 10) do={ :set expMStr ("0" . $expM) }
+    :local expSStr $expS
+    :if ($expS < 10) do={ :set expSStr ("0" . $expS) }
+    :local year 2026
+    :local mon 1
+    :local day 1
+    :if ([:find $curDate "-"] = 4) do={
+     :set year [:tonum [:pick $curDate 0 4]]
+     :set mon [:tonum [:pick $curDate 5 7]]
+     :set day ([:tonum [:pick $curDate 8 10]] + $carryDays)
+    } else={
+     :local mStr [:pick $curDate 0 3]
+     :local months [:toarray "jan,feb,mar,apr,may,jun,jul,aug,sep,oct,nov,dec"]
+     :for mIdx from=0 to=11 do={ :if (($months->$mIdx) = $mStr) do={ :set mon ($mIdx + 1) } }
+     :set day ([:tonum [:pick $curDate 4 6]] + $carryDays)
+     :set year [:tonum [:pick $curDate 7 11]]
+    }
+    :for i from=1 to=24 do={
+     :local daysInMon 31
+     :if ($mon = 2) do={ :set daysInMon 28 }
+     :if (($mon = 4) || ($mon = 6) || ($mon = 9) || ($mon = 11)) do={ :set daysInMon 30 }
+     :if ($day > $daysInMon) do={ :set day ($day - $daysInMon); :set mon ($mon + 1); :if ($mon > 12) do={ :set mon 1; :set year ($year + 1) } }
+    }
+    :local dayStr $day
+    :if ($day < 10) do={ :set dayStr ("0" . $day) }
+    :local monStr $mon
+    :if ($mon < 10) do={ :set monStr ("0" . $mon) }
+    :local expStr ($year . "-" . $monStr . "-" . $dayStr . " " . $expHStr . ":" . $expMStr . ":" . $expSStr)
+    /ip hotspot user set $userId comment=($c . " exp=" . $expStr)
+   }
+  }
+ }
+} on-error={ /log warning "EXP-ERROR profile script failed" }
 ''';
   List<Map<String, String>> profiles = [];
   bool masterInstalled = false;
@@ -4272,7 +4371,7 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
   }
   bool _profileHasScript(Map<String, String> p) {
     final ol = p['on-login'] ?? '';
-    return ol.contains('exp=') || ol.contains('@bind');
+    return ol.contains('exp=') || ol.contains('@bind') || ol.contains('vt_profile');
   }
   Future<void> _toggleMaster() async {
     if (busy) return;
