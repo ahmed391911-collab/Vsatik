@@ -7203,7 +7203,7 @@ Future<void> _clearExpiredWithProgress(BuildContext context) async {
   );
 }
 // ==========================================
-// شاشة المتصلين الآن (Hotspot + UM)
+// شاشة المتصلين الآن (Hotspot + UM) + طرد
 // ==========================================
 class ActiveUsersScreen extends StatefulWidget {
   const ActiveUsersScreen({super.key});
@@ -7217,48 +7217,42 @@ class _ActiveUsersScreenState extends State<ActiveUsersScreen> {
   Map<String, Map<String, String>> hotspotUsersMap = {};
   bool loading = true;
   String error = '';
-
   @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
+  void initState() { super.initState(); _load(); }
   Future<void> _load() async {
-    setState(() {
-      loading = true;
-      error = '';
-    });
+    setState(() { loading = true; error = ''; });
     try {
       final active = await MtApi.instance.getActiveUsersFull();
       final users = await MtApi.instance.getUsers();
       List<Map<String, String>> um = [];
-      try {
-        um = await MtApi.instance.getUMSessions();
-      } catch (_) {}
+      try { um = await MtApi.instance.getUMSessions(); } catch (_) {}
       final map = <String, Map<String, String>>{};
       for (final u in users) {
         final nm = (u['name'] ?? '').toLowerCase();
         if (nm.isNotEmpty) map[nm] = u;
       }
-      if (mounted) {
-        setState(() {
-          activeHotspot = active;
-          hotspotUsersMap = map;
-          activeUM = um;
-          loading = false;
-        });
-      }
+      if (mounted) setState(() { activeHotspot = active; hotspotUsersMap = map; activeUM = um; loading = false; });
     } catch (e) {
-      if (mounted) {
-        setState(() {
-          error = '$e';
-          loading = false;
-        });
-      }
+      if (mounted) setState(() { error = '$e'; loading = false; });
     }
   }
-
+  Future<void> _kick(Map<String, String> a, {required bool isUM}) async {
+    final user = a['user'] ?? a['username'] ?? '';
+    final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(
+      title: const Text('طرد المتصل'),
+      content: Text('تطرد $user هسي؟'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('إلغاء')),
+        TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('طرد', style: TextStyle(color: Colors.red))),
+      ],
+    ));
+    if (ok != true) return;
+    try {
+      if (isUM) { await MtApi.instance.kickUMSession(a['.id'] ?? ''); }
+      else { await MtApi.instance.kickActiveUser(a['.id'] ?? ''); }
+      _load();
+    } catch (e) { setState(() => error = '$e'); }
+  }
   String _formatRemaining(Map<String, String> a, {required bool isUM}) {
     if (isUM) return a['uptime'] ?? '—';
     final nm = (a['user'] ?? '').toLowerCase();
@@ -7282,67 +7276,43 @@ class _ActiveUsersScreenState extends State<ActiveUsersScreen> {
     if (lu.isEmpty || lu == '0s') return 'مفتوح';
     return lu;
   }
-
   @override
   Widget build(BuildContext context) {
     final total = activeHotspot.length + activeUM.length;
-
-    return Directionality(
-      textDirection: TextDirection.rtl,
-      child: Scaffold(
-        backgroundColor: const Color(0xFFF5F5F0),
-        appBar: AppBar(
-          title: Text(
-            'المتصلين الآن ($total)',
-            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-          ),
-          backgroundColor: const Color(0xFF6A4C93),
-          iconTheme: const IconThemeData(color: Colors.white),
-          actions: [
-            IconButton(
-              icon: const Icon(Icons.refresh, color: Colors.white),
-              onPressed: loading ? null : _load,
-            ),
-          ],
-        ),
-        body: loading
-            ? const Center(child: CircularProgressIndicator())
-            : error.isNotEmpty
-                ? Center(child: Text('فشل: $error', style: const TextStyle(color: Colors.red)))
-                : ListView(
-                    padding: EdgeInsets.fromLTRB(8, 8, 8, 8 + MediaQuery.of(context).padding.bottom),
-                    children: [
-                      if (activeHotspot.isNotEmpty) ...[
-                        _sectionTitle('Hotspot', activeHotspot.length, Colors.blue),
-                        ...activeHotspot.map((a) => _card(a, isUM: false)),
-                      ],
-                      if (activeUM.isNotEmpty) ...[
-                        _sectionTitle('User Manager', activeUM.length, Colors.purple),
-                        ...activeUM.map((a) => _card(a, isUM: true)),
-                      ],
-                      if (activeHotspot.isEmpty && activeUM.isEmpty)
-                        const Padding(
-                          padding: EdgeInsets.all(40),
-                          child: Center(child: Text('لا يوجد متصلين', style: TextStyle(color: Colors.black54))),
-                        ),
-                    ],
-                  ),
+    return Directionality(textDirection: TextDirection.rtl, child: Scaffold(
+      backgroundColor: const Color(0xFFF5F5F0),
+      appBar: AppBar(
+        title: Text('المتصلين الآن ($total)', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+        backgroundColor: const Color(0xFF6A4C93),
+        iconTheme: const IconThemeData(color: Colors.white),
+        actions: [IconButton(icon: const Icon(Icons.refresh, color: Colors.white), onPressed: loading ? null : _load)],
       ),
-    );
+      body: loading ? const Center(child: CircularProgressIndicator())
+        : error.isNotEmpty ? Center(child: Text('فشل: $error', style: const TextStyle(color: Colors.red)))
+        : ListView(
+            padding: EdgeInsets.fromLTRB(8, 8, 8, 8 + MediaQuery.of(context).padding.bottom),
+            children: [
+              if (activeHotspot.isNotEmpty) ...[
+                _sectionTitle('Hotspot', activeHotspot.length, Colors.blue),
+                ...activeHotspot.map((a) => _card(a, isUM: false)),
+              ],
+              if (activeUM.isNotEmpty) ...[
+                _sectionTitle('User Manager', activeUM.length, Colors.purple),
+                ...activeUM.map((a) => _card(a, isUM: true)),
+              ],
+              if (activeHotspot.isEmpty && activeUM.isEmpty)
+                const Padding(padding: EdgeInsets.all(40), child: Center(child: Text('لا يوجد متصلين', style: TextStyle(color: Colors.black54)))),
+            ],
+          ),
+    ));
   }
-
   Widget _sectionTitle(String title, int count, Color color) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Row(children: [
-        Container(width: 4, height: 18, color: color),
-        const SizedBox(width: 8),
-        Text('$title ($count)',
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: color)),
-      ]),
-    );
+    return Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Row(children: [
+      Container(width: 4, height: 18, color: color),
+      const SizedBox(width: 8),
+      Text('$title ($count)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: color)),
+    ]));
   }
-
   Widget _card(Map<String, String> a, {required bool isUM}) {
     final user = isUM ? (a['user'] ?? a['username'] ?? '—') : (a['user'] ?? '—');
     final addr = a['address'] ?? '—';
@@ -7353,58 +7323,38 @@ class _ActiveUsersScreenState extends State<ActiveUsersScreen> {
     final nm = user.toLowerCase();
     final profile = isUM ? (a['profile'] ?? '—') : (hotspotUsersMap[nm]?['profile'] ?? '—');
     final remaining = _formatRemaining(a, isUM: isUM);
-
-    return Card(
-      color: Colors.white,
-      margin: const EdgeInsets.only(bottom: 8),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(children: [
-              Icon(Icons.wifi, color: isUM ? Colors.purple : Colors.green, size: 22),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(user,
-                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(
-                  color: isUM ? Colors.purple : Colors.blue,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  isUM ? 'UM' : 'Hotspot',
-                  style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold),
-                ),
-              ),
-            ]),
-            const Divider(height: 16),
-            _infoRow('IP', addr),
-            _infoRow('الباقة', profile),
-            _infoRow('متصل منذ', uptime),
-            _infoRow('متبقٍ', remaining),
-            _infoRow('مستهلك', used),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _infoRow(String label, String value) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 2),
-        child: Row(children: [
-          SizedBox(
-            width: 80,
-            child: Text(label,
-                style: const TextStyle(fontSize: 12, color: Colors.black54, fontWeight: FontWeight.w600)),
+    return Card(color: Colors.white, margin: const EdgeInsets.only(bottom: 8), child: Padding(
+      padding: const EdgeInsets.all(12),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Icon(Icons.wifi, color: isUM ? Colors.purple : Colors.green, size: 22),
+          const SizedBox(width: 8),
+          Expanded(child: Text(user, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold))),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+            decoration: BoxDecoration(color: isUM ? Colors.purple : Colors.blue, borderRadius: BorderRadius.circular(8)),
+            child: Text(isUM ? 'UM' : 'Hotspot', style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
           ),
-          Expanded(
-            child: Text(value,
-                style: const TextStyle(fontSize: 13, color: Colors.black87, fontWeight: FontWeight.bold)),
+          IconButton(
+            icon: const Icon(Icons.logout, color: Colors.red),
+            tooltip: 'طرد المتصل',
+            onPressed: () => _kick(a, isUM: isUM),
           ),
         ]),
-      );
+        const Divider(height: 16),
+        _infoRow('IP', addr),
+        _infoRow('الباقة', profile),
+        _infoRow('متصل منذ', uptime),
+        _infoRow('متبقٍ', remaining),
+        _infoRow('مستهلك', used),
+      ]),
+    ));
+  }
+  Widget _infoRow(String label, String value) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 2),
+    child: Row(children: [
+      SizedBox(width: 80, child: Text(label, style: const TextStyle(fontSize: 12, color: Colors.black54, fontWeight: FontWeight.w600))),
+      Expanded(child: Text(value, style: const TextStyle(fontSize: 13, color: Colors.black87, fontWeight: FontWeight.bold))),
+    ]),
+  );
 }
