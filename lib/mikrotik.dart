@@ -437,7 +437,12 @@ class MtApi {
       throw MtException('Failed to read data: $e');
     }
   }
-
+Future<void> kickActiveUser(String id) async {
+  await _sendCommand('/ip/hotspot/active/remove', args: {'.id': id});
+}
+Future<void> kickUMSession(String id) async {
+  await _sendCommand('$_umBase/session/remove', args: {'.id': id});
+}
   Future<void> deleteUser(String id) async {
     if (id.isEmpty) throw const MtException('Invalid user ID');
     await _sendCommand('/ip/hotspot/user/remove', args: {'.id': id});
@@ -816,73 +821,80 @@ class MtApi {
     });
   }
 
-  // User Manager (RADIUS) — قراءة
-  Future<List<Map<String, String>>> getUMProfiles() async {
-    return _sendCommand('/user-manager/profile/print');
-  }
+  // ==========================================
+// User Manager (RADIUS) — v6/v7
+// ==========================================
+String get _umBase => _routerVersion == 'v6' ? '/tool/user-manager' : '/user-manager';
 
-  Future<List<Map<String, String>>> getUMUsers() async {
-    return _sendCommand('/user-manager/user/print');
+// قراءة
+Future<List<Map<String, String>>> getUMProfiles() async {
+  return _sendCommand('$_umBase/profile/print');
+}
+Future<List<Map<String, String>>> getUMUsers() async {
+  final rows = await _sendCommand('$_umBase/user/print');
+  for (final r in rows) {
+    r['name'] ??= r['username'] ?? '';
   }
-
-  Future<List<Map<String, String>>> getUMSessions() async {
-    return _sendCommand('/user-manager/session/print');
-  }
-
-  Future<List<String>> getUMExpiredSessionIds() async {
-    final rows = await _sendCommand(
-      '/user-manager/session/print',
-      args: {
-        '.proplist': '.id,active',
-      },
-    );
-    return rows
-        .where((r) => (r['active'] ?? 'no') != 'yes')
-        .map((r) => r['.id'] ?? '')
-        .where((e) => e.isNotEmpty)
-        .toList();
-  }
-
-  Future<void> removeUMSessionsFast(List<String> ids) async {
-    await _sendCommand(
-      '/user-manager/session/remove',
-      args: {
-        'numbers': ids.join(','),
-      },
-    );
-  }
-
-  Future<void> addUMProfile(String name, String validity, String price) async {
-    await _sendCommand('/user-manager/profile/add', args: {
-      'name': name, 'validity': validity, 'price': price,
-    });
-  }
-
-  Future<void> setUMProfile(String id, String validity, String price) async {
-    await _sendCommand('/user-manager/profile/set', args: {
-      '.id': id, 'validity': validity, 'price': price,
-    });
-  }
-
-  Future<void> removeUMProfile(String id) async {
-    await _sendCommand('/user-manager/profile/remove', args: {'.id': id});
-  }
-
-  Future<void> removeUMUser(String id) async {
-    await _sendCommand('/user-manager/user/remove', args: {'.id': id});
-  }
-
-  Future<void> setUMUserDisabled(String id, bool disabled) async {
-    await _sendCommand('/user-manager/user/set', args: {
-      '.id': id, 'disabled': disabled ? 'yes' : 'no',
-    });
-  }
-
-  Future<void> setUMUser(String id, String password, String comment) async {
-    await _sendCommand('/user-manager/user/set', args: {
-      '.id': id, 'password': password, 'comment': comment,
-    });
-  }
+  return rows;
+}
+Future<List<Map<String, String>>> getUMSessions() async {
+  // الراوتر يفلتر النشطة بس، القديمة ما بتتحمّل
+  final rows = await _sendCommand('$_umBase/session/print', args: {
+    '?active': 'yes',
+    '.proplist': '.id,user,username,active,uptime,address,calling-station-id,bytes-in,bytes-out,profile',
+  });
+  return rows.map((r) {
+    r['user'] ??= r['username'] ?? '';
+    return r;
+  }).toList();
+}
+Future<List<String>> getUMExpiredSessionIds() async {
+  final rows = await _sendCommand('$_umBase/session/print', args: {
+    '?active': 'no',
+    '.proplist': '.id,active',
+  });
+  return rows.map((r) => r['.id'] ?? '').where((e) => e.isNotEmpty).toList();
+}
+Future<void> removeUMSessionsFast(List<String> ids) async {
+  await _sendCommand('$_umBase/session/remove', args: {
+    'numbers': ids.join(','),
+  });
+}
+// الباقات
+Future<void> addUMProfile(String name, String validity, String price) async {
+  await _sendCommand('$_umBase/profile/add', args: {
+    'name': name,
+    'validity': validity,
+    'price': price,
+  });
+}
+Future<void> setUMProfile(String id, String validity, String price) async {
+  await _sendCommand('$_umBase/profile/set', args: {
+    '.id': id,
+    'validity': validity,
+    'price': price,
+  });
+}
+Future<void> removeUMProfile(String id) async {
+  await _sendCommand('$_umBase/profile/remove', args: {'.id': id});
+}
+// المستخدمين
+Future<void> removeUMUser(String id) async {
+  await _sendCommand('$_umBase/user/remove', args: {'.id': id});
+}
+Future<void> setUMUserDisabled(String id, bool disabled) async {
+  await _sendCommand('$_umBase/user/set', args: {
+    '.id': id,
+    'disabled': disabled ? 'yes' : 'no',
+  });
+}
+Future<void> setUMUser(String id, String password, String comment) async {
+  await _sendCommand('$_umBase/user/set', args: {
+    '.id': id,
+    'password': password,
+    'comment': comment,
+  });
+}
 
   // User Manager: Limitations + Bulk Create + Delete
   Future<List<Map<String, String>>> getUMLimitations() async {
