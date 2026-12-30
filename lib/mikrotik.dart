@@ -825,28 +825,19 @@ Future<void> kickUMSession(String id) async {
 // User Manager (RADIUS) — v6/v7
 // ==========================================
 String get _umBase => _routerVersion == 'v6' ? '/tool/user-manager' : '/user-manager';
-String? _routerVersion;
-Future<void> _detectVersion() async {
-  try {
-    final res = await _sendCommand('/system/resource/print', args: {'.proplist': 'version'});
-    if (res.isNotEmpty) {
-      final v = (res.first['version'] ?? '').toString();
-      _routerVersion = v.startsWith('6.') ? 'v6' : 'v7';
-    }
-  } catch (_) { _routerVersion = 'v7'; }
-}
+
 // قراءة
-Future<List<Map<String, String>>> getUMProfiles() async {
+Future<List<Map<String, String>>> if (_routerVersion == null) await _detectVersion();
   return _sendCommand('$_umBase/profile/print');
 }
-Future<List<Map<String, String>>> getUMUsers() async {
+Future<List<Map<String, String>>> if (_routerVersion == null) await _detectVersion();
   final rows = await _sendCommand('$_umBase/user/print');
   for (final r in rows) {
     r['name'] ??= r['username'] ?? '';
   }
   return rows;
 }
-Future<List<Map<String, String>>> getUMSessions() async {
+Future<List<Map<String, String>>> if (_routerVersion == null) await _detectVersion();
   // الراوتر يفلتر النشطة بس، القديمة ما بتتحمّل
   final rows = await _sendCommand('$_umBase/session/print', args: {
     '?active': 'yes',
