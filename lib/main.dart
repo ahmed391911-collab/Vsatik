@@ -1815,7 +1815,7 @@ class _BulkCreateScreenState extends State<BulkCreateScreen> {
   }
   Future<Uint8List> _buildPdf(List<Map<String, String>> cards) async {
     pw.Font arabic;
-    try { arabic = await PdfGoogleFonts.cairoBold(); } catch (_) { arabic = pw.Font.helvetica(); }
+  try { final fontData = await rootBundle.load('assets/fonts/Cairo-Bold.ttf'); arabic = pw.Font.ttf(fontData); } catch (_) { arabic = pw.Font.helvetica(); }
     final pdf = pw.Document(theme: pw.ThemeData.withFont(base: arabic, bold: arabic));
     final int cols = gridCols.clamp(1, 10);
     final int rows = gridRows.clamp(1, 40);
@@ -2581,7 +2581,7 @@ class _AdvancedPrintScreenState extends State<AdvancedPrintScreen> {
       }
 
       pw.Font? arabicFont;
-      try { arabicFont = await PdfGoogleFonts.cairoBold(); } catch (_) {}
+     try { final fontData = await rootBundle.load('assets/fonts/Cairo-Bold.ttf'); arabicFont = pw.Font.ttf(fontData); } catch (_) {}
 
       final pdf = pw.Document(
         theme: arabicFont != null
@@ -6241,7 +6241,7 @@ class _UmAdvancedPrintScreenState extends State<UmAdvancedPrintScreen> {
       if (mounted) setState(() { completed = total; status = 'جاري تجهيز PDF...'; });
 
       pw.Font? arabicFont;
-      try { arabicFont = await PdfGoogleFonts.cairoBold(); } catch (_) {}
+     try { final fontData = await rootBundle.load('assets/fonts/Cairo-Bold.ttf'); arabicFont = pw.Font.ttf(fontData); } catch (_) {}
       final pdf = pw.Document(theme: arabicFont != null ? pw.ThemeData.withFont(base: arabicFont, bold: arabicFont) : null);
 
       final activeBuiltIn = builtInTemplates[selectedBuiltinIndex];
